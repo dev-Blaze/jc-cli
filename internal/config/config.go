@@ -1,11 +1,14 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/keychain"
@@ -146,6 +149,9 @@ func bindEnvVars() {
 // and reads it. Returns an error only for invalid YAML; a missing file
 // is handled by auto-creation.
 func Init() error {
+	persistedMu.Lock()
+	persisted = map[string]any{} // a fresh load starts with nothing explicitly set
+	persistedMu.Unlock()
 	setDefaults()
 
 	viper.SetEnvPrefix("JC")
@@ -375,14 +381,12 @@ func NoColorFromEnv() bool {
 // writes back atomically (via temp file + rename) to preserve file structure.
 func SetProfileField(profile, key, value string) error {
 	viperKey := fmt.Sprintf("profiles.%s.%s", profile, key)
-	viper.Set(viperKey, value)
-	return writeConfig()
+	return PersistSet(viperKey, value)
 }
 
 // SetActiveProfile sets the active_profile field in the config file.
 func SetActiveProfile(profile string) error {
-	viper.Set("active_profile", profile)
-	return writeConfig()
+	return PersistSet("active_profile", profile)
 }
 
 // RemoveProfileField removes a field from a profile by setting it to empty.
@@ -451,8 +455,7 @@ var ValidConfigKeys = []string{
 // file atomically. It coerces string values to the appropriate type (bool/int)
 // based on the key.
 func SetConfigValue(key, value string) error {
-	viper.Set(key, coerceValue(key, value))
-	return writeConfig()
+	return PersistSet(key, coerceValue(key, value))
 }
 
 // coerceValue converts a string value to the appropriate Go type for known
@@ -596,8 +599,7 @@ func TUIBookmarks() []string {
 
 // SetTUIBookmarks persists the bookmark list to the config file.
 func SetTUIBookmarks(keys []string) error {
-	viper.Set("tui.bookmarks", keys)
-	return writeConfig()
+	return PersistSet("tui.bookmarks", keys)
 }
 
 // IsValidConfigKey returns true if key is a known config key.
@@ -620,7 +622,110 @@ func Aliases() map[string]string {
 	return m
 }
 
-// writeConfig writes the current Viper config to the config file atomically.
+// persisted holds the keys a setter explicitly changed in this process.
+// writeConfig saves only these on top of what is already on disk, never
+// viper.AllSettings(), which also holds env-bound (JC_API_KEY) and flag-bound
+// (--force, --plan) values that must not outlive the process.
+var (
+	persistedMu sync.Mutex
+	persisted   = map[string]any{}
+)
+
+// flagMirrors are top-level keys that only ever mirror a global flag. Older
+// builds copied them to disk, where force/plan then silently skip
+// confirmations or turn every write into a dry run.
+var flagMirrors = []string{"force", "plan", "dry-run", "verbose", "debug", "quiet", "non-interactive", "no-cache", "no-color"}
+
+// PersistSet sets key in the live config and saves exactly that key to disk.
+// Every viper.Set that must survive the process goes through here.
+func PersistSet(key string, value any) error {
+	viper.Set(key, value)
+	return persist(key, value)
+}
+
+// persist records key=value and writes; on failure the record is rolled back
+// so a later unrelated write cannot save a value whose own write failed.
+func persist(key string, value any) error {
+	key = strings.ToLower(key)
+	persistedMu.Lock()
+	prev, had := persisted[key]
+	persisted[key] = value
+	persistedMu.Unlock()
+	err := writeConfig()
+	if err != nil {
+		persistedMu.Lock()
+		if had {
+			persisted[key] = prev
+		} else {
+			delete(persisted, key)
+		}
+		persistedMu.Unlock()
+	}
+	return err
+}
+
+// setNested stores value at the dotted path in m, replacing any subtree there.
+func setNested(m map[string]any, key string, value any) {
+	parts := strings.Split(key, ".")
+	for _, p := range parts[:len(parts)-1] {
+		next, ok := m[p].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[p] = next
+		}
+		m = next
+	}
+	m[parts[len(parts)-1]] = value
+}
+
+// FileWarnings reports top-level keys in the config file that older builds
+// leaked from the environment or flags and that now change behavior.
+func FileWarnings() []string {
+	v := viper.New()
+	v.SetConfigFile(ConfigPath())
+	if v.ReadInConfig() != nil {
+		return nil
+	}
+	var w []string
+	if v.IsSet("api_key") {
+		w = append(w, "top-level api_key is set; it overrides every profile's key. Remove it unless you put it there on purpose")
+	}
+	for _, k := range []string{"force", "plan"} {
+		if v.IsSet(k) {
+			w = append(w, fmt.Sprintf("top-level %s is set (leaked by an older jc); remove it, or it changes every command", k))
+		}
+	}
+	return w
+}
+
+// persistable returns what writeConfig saves: the file as it is on disk, minus
+// stale flag-mirror keys, plus the explicitly set keys.
+func persistable() (*viper.Viper, error) {
+	onDisk := viper.New()
+	onDisk.SetConfigFile(ConfigPath())
+	if err := onDisk.ReadInConfig(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Replacing a file we cannot parse would destroy whatever the user wrote.
+		return nil, fmt.Errorf("cannot read existing config %s: %w", ConfigPath(), err)
+	}
+	doc := onDisk.AllSettings()
+	for _, k := range flagMirrors {
+		if !IsValidConfigKey(k) {
+			delete(doc, k)
+		}
+	}
+	persistedMu.Lock()
+	for k, v := range persisted {
+		setNested(doc, k, v)
+	}
+	persistedMu.Unlock()
+	v := viper.New()
+	if err := v.MergeConfigMap(doc); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// writeConfig writes the persistable config to the config file atomically.
 func writeConfig() error {
 	cfgPath := ConfigPath()
 
@@ -630,10 +735,16 @@ func writeConfig() error {
 		return fmt.Errorf("cannot create config directory: %w", err)
 	}
 
+	v, err := persistable()
+	if err != nil {
+		return err
+	}
+
 	// Write to a temp file first, then rename for atomicity.
 	// Use .yaml extension so Viper recognizes the config format.
 	tmp := cfgPath + ".tmp.yaml"
-	if err := viper.WriteConfigAs(tmp); err != nil {
+	if err := v.WriteConfigAs(tmp); err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 
