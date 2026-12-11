@@ -48,7 +48,7 @@ func (p *t58Pager) set(lines []string) {
 
 func (p *t58Pager) span() int { return max(p.rows, 1) }
 
-func (p *t58Pager) overflows() bool { return p.rows > 0 && len(p.lines) > p.rows }
+func (p *t58Pager) overflows() bool { return len(p.lines) > p.rows }
 
 func (p *t58Pager) scroll(d int) {
 	limit := len(p.lines) - 1
@@ -58,17 +58,25 @@ func (p *t58Pager) scroll(d int) {
 	p.off = max(0, min(p.off+d, max(limit, 0)))
 }
 
+// measure fixes how many body rows fit in h lines, keeping one for the
+// position line when the body overflows. Call it whenever lines or h change,
+// before Bindings are read, so the footer never advertises scrolling for a
+// body that fits.
+func (p *t58Pager) measure(h int) (foot int) {
+	p.rows = max(h, 0)
+	if len(p.lines) > h && h > 1 {
+		foot, p.rows = 1, h-1
+	}
+	p.scroll(0)
+	return foot
+}
+
 // render draws up to h lines at most w cells wide.
 func (p *t58Pager) render(w, h int) string {
 	if h <= 0 || w <= 0 {
 		return ""
 	}
-	p.rows = h
-	foot := 0
-	if len(p.lines) > h && h > 1 {
-		foot, p.rows = 1, h-1
-	}
-	p.scroll(0)
+	foot := p.measure(h)
 	end := min(p.off+p.rows, len(p.lines))
 	out := make([]string, 0, h)
 	for _, l := range p.lines[p.off:end] {
@@ -95,7 +103,7 @@ func (p *t58Pager) bindings() []binding.Binding {
 
 // t58Wrapped lays "label" over an indented, cell-wrapped value.
 func t58Wrapped(label, value string, w int) []string {
-	out := []string{"  " + style.SectionHeader.Render(safe(label))}
+	out := []string{"  " + style.Subtitle.Render(cellTrunc(safe(label), max(w-2, 1)))}
 	for _, l := range wrapCells(safe(value), max(w-4, 1)) {
 		out = append(out, "    "+l)
 	}

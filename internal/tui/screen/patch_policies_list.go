@@ -350,6 +350,7 @@ func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.layout()
 		return s, nil
 	case spinner.TickMsg:
 		if s.loading {
@@ -362,6 +363,7 @@ func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case loadPatchPolicyDetailMsg:
 		s.loading = false
 		s.values, s.loadErr = m.values, m.err
+		s.layout()
 		return s, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
@@ -371,8 +373,20 @@ func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
+// layout rebuilds and measures the body; Bindings read what it decided.
+func (s *PatchPolicyDetailScreen) layout() (w, h int) {
+	w, h = t58Size(s.width, s.height)
+	lines := []string{style.SectionHeader.Render("Configured values")}
+	for _, v := range s.values {
+		lines = append(lines, t58Wrapped(v.Name, v.Value, w)...)
+	}
+	s.pager.set(lines)
+	s.pager.measure(max(h-1, 0))
+	return w, h
+}
+
 func (s *PatchPolicyDetailScreen) View() string {
-	w, h := t58Size(s.width, s.height)
+	w, h := s.layout()
 	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s — %s (%s)", safe(s.row.Name), safe(s.row.OS), safe(s.row.Template)), w))
 	body := max(h-1, 0)
 	switch {
@@ -388,10 +402,5 @@ func (s *PatchPolicyDetailScreen) View() string {
 	case len(s.values) == 0:
 		return head + "\n" + style.DimRow.Render(cellTrunc("  No configured values (template defaults apply).", w))
 	}
-	lines := []string{style.SectionHeader.Render("Configured values")}
-	for _, v := range s.values {
-		lines = append(lines, t58Wrapped(v.Name, v.Value, w)...)
-	}
-	s.pager.set(lines)
 	return head + "\n" + s.pager.render(w, body)
 }

@@ -226,6 +226,8 @@ func (s *DirectoriesListScreen) Bindings() []binding.Binding {
 		return []binding.Binding{back}
 	case s.loadErr != nil || !s.loaded:
 		return []binding.Binding{adv(groupAct, 90, "r", "retry", []string{"r"}, s.refresh, nil), back}
+	case len(s.rows) == 0:
+		return []binding.Binding{adv(groupAct, 90, "r", "refresh", []string{"r"}, s.refresh, nil), back}
 	}
 	bs := t58PickBindings(s.list, "detail", func(r directoryRow) tea.Cmd {
 		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewDirectoryDetailScreen(r)} }
@@ -276,7 +278,8 @@ func (s *DirectoriesListScreen) View() string {
 	case !s.loaded:
 		return t58Loading(w, h, "directory integrations", s.frame)
 	case len(s.rows) == 0:
-		return component.Empty{Width: w, Height: h, Noun: "directory integrations", Actions: s.panelActions()}.View()
+		return component.Empty{Width: w, Height: h, Noun: "directory integrations",
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))}}.View()
 	}
 	s.list.Width, s.list.Height = w, max(h-1, 0)
 	return style.Subtitle.Render(cellTrunc(s.summary(), w)) + "\n" + s.list.View()
@@ -309,10 +312,19 @@ func (s *DirectoryDetailScreen) Bindings() []binding.Binding {
 // HelpKeys is the legacy hint string, derived from Bindings.
 func (s *DirectoryDetailScreen) HelpKeys() string { return hints(s.Bindings()) }
 
+// layout rebuilds and measures the body; Bindings read what it decided.
+func (s *DirectoryDetailScreen) layout() (w, h int) {
+	w, h = t58Size(s.width, s.height)
+	s.pager.set(s.bodyLines())
+	s.pager.measure(max(h-1, 0))
+	return w, h
+}
+
 func (s *DirectoryDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.layout()
 		return s, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
@@ -352,8 +364,7 @@ func (s *DirectoryDetailScreen) bodyLines() []string {
 }
 
 func (s *DirectoryDetailScreen) View() string {
-	w, h := t58Size(s.width, s.height)
-	s.pager.set(s.bodyLines())
+	w, h := s.layout()
 	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s (%s)", safe(s.row.Name), safe(s.row.Type)), w))
 	return head + "\n" + s.pager.render(w, max(h-1, 0))
 }
