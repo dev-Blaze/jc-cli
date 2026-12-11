@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"reflect"
 	"strings"
 	"time"
 
@@ -167,7 +168,7 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		}
 		if m.intent && origin != a.currentScope() {
 			switch msg.(type) {
-			case PushScreenMsg, PopScreenMsg, ReplaceScreenMsg, FlashMsg, helpPushMsg:
+			case PushScreenMsg, PopScreenMsg, ReplaceScreenMsg, FlashMsg, helpPushMsg, homeMsg:
 				return nil
 			}
 		}
@@ -211,6 +212,9 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		a.nav.frames[a.nav.Depth()-1].help = true
 		return cmd
 	case homeMsg:
+		if cmd := a.refuseLeave(false); cmd != nil {
+			return cmd
+		}
 		if a.nav.Depth() > 1 {
 			cmd := a.update(PopScreenMsg{}, origin)
 			if a.nav.Depth() > 1 {
@@ -220,6 +224,10 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		}
 		return nil
 	case PushScreenMsg:
+		// shortcut: identify the Dashboard by type until its F2 handler can check the current destination.
+		if current, next := reflect.TypeOf(a.nav.Current()), reflect.TypeOf(m.Screen); current != nil && current == next && current.Kind() == reflect.Ptr && current.Elem().Name() == "DashboardScreen" {
+			return nil
+		}
 		var cover tea.Cmd
 		if c, ok := a.nav.Current().(frameCoverer); ok {
 			cover = scopeCmd(a.currentScope(), c.Cover())

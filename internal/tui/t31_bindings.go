@@ -185,7 +185,7 @@ func (a *App) routeKey(m tea.KeyMsg) tea.Cmd {
 		return a.updateFrame(a.nav.Depth()-1, m)
 	}
 	if a.browsing() {
-		// Dashboard has not migrated to bindings: its settings key moved to , and c stays as an alias.
+		// shortcut: Dashboard uses legacy key dispatch; remove when T-5.4 merges its Bindings().
 		if reflect.Indirect(reflect.ValueOf(a.nav.Current())).Type().Name() == "DashboardScreen" && (m.String() == "," || m.String() == "c") {
 			cmd := a.updateFrame(a.nav.Depth()-1, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
 			if m.String() == "c" {
