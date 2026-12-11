@@ -126,6 +126,11 @@ func (o *ProfileSwitchOverlay) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return o, nil
 }
 
+// wrap breaks s at spaces so a long reason stays readable inside the frame.
+func (o *ProfileSwitchOverlay) wrap(s string) []string {
+	return strings.Split(ansi.Wrap(s, o.width, ""), "\n")
+}
+
 func profileAuthText(p ProfileOption) string {
 	switch {
 	case !p.HasCredential:
@@ -144,7 +149,7 @@ func (o *ProfileSwitchOverlay) View() string {
 	lines := []string{style.Focus.Render("Switch profile") + style.Hint.Render(" (this session only)")}
 	blocked := o.view.blocked()
 	if blocked != "" {
-		lines = append(lines, "Switching is disabled: "+safe(blocked))
+		lines = append(lines, o.wrap("Switching is disabled: "+safe(blocked))...)
 	}
 	var preview []string
 	if p, ok := o.selected(); ok {
@@ -157,7 +162,7 @@ func (o *ProfileSwitchOverlay) View() string {
 		}
 		preview = []string{"", "Profile  " + safe(p.Name), "Org      " + org, "Role     " + role, "Auth     " + profileAuthText(p), "Region   " + safe(o.view.Region)}
 		if r := o.refusal(); r != "" && blocked == "" {
-			preview = append(preview, "Cannot switch: "+r)
+			preview = append(preview, o.wrap("Cannot switch: "+r)...)
 		}
 	} else {
 		preview = []string{"", "No profiles are configured."}

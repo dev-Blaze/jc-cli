@@ -54,6 +54,9 @@ var tuiSwitchTimeout = 3 * time.Second
 var (
 	tuiResolveAuth = api.ResolveActiveAuth
 	tuiOrgProbe    = probeVisibleOrgs
+	// tuiRecipeActive reports a recipe whose write lease is still held. The lease
+	// outlives the run screen, so the shell cannot see it on the stack.
+	tuiRecipeActive = screen.RecipeRunActive
 )
 
 // tuiLaunchPins is why this launch cannot change profile: settings that fix the
@@ -176,7 +179,7 @@ func tuiSwitchGuard(pins []string) func() string {
 		if len(pins) > 0 {
 			return strings.Join(pins, "; ") + ". Relaunch without it to switch profiles"
 		}
-		if name, ok := screen.RecipeRunActive(); ok {
+		if name, ok := tuiRecipeActive(); ok {
 			return fmt.Sprintf("recipe %q is still running; wait for it to finish", safetext.Text(name))
 		}
 		return ""

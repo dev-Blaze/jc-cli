@@ -463,13 +463,16 @@ func (a *App) SetSwitchHooks(blocked func() string, quiesce func(profile string)
 
 // SwitchBlocked says why a profile switch cannot happen now, or "".
 func (a *App) SwitchBlocked() string {
+	if a.switchGuard != nil {
+		if r := a.switchGuard(); r != "" {
+			return r
+		}
+	}
 	switch {
 	case a.writing(a.nav.frames):
 		return "a write is in progress; wait for it to finish"
 	case !a.canLeave():
 		return "a screen has unsaved work; save or discard it first"
-	case a.switchGuard != nil:
-		return a.switchGuard()
 	}
 	return ""
 }
