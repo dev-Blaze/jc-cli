@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/safetext"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 )
 
@@ -27,6 +28,10 @@ type recipeStepSpec struct {
 	run  bool     // the plan shows the step will run
 	toks []string // arguments; a captured slot holds a sentinel
 	path string   // canonical command path resolved at confirm time (sessions only)
+	// class is the step's mutation class for display only ("read-only",
+	// "mutating", "destructive", or "unknown"/"blocked"); never used to authorize.
+	class   string
+	capture string // the name this step captures its output into, if any
 }
 
 // scanTemplate counts field references to captured names and how many of them
@@ -92,6 +97,10 @@ func scanTemplate(src string, captured map[string]bool) (refs, slots int, unsafe
 			if len(n.Ident) > 0 && captured[n.Ident[0]] {
 				refs++
 			}
+		case *parse.PipeNode:
+			// A parenthesized pipeline, "(.cap)": its fields count as references
+			// but never as a bare slot, so a capture inside one is refused.
+			walkPipe(n)
 		case *parse.DotNode, *parse.VariableNode, *parse.ChainNode, *parse.TemplateNode:
 			unsafe = unsafe || len(captured) > 0
 		}
@@ -175,7 +184,7 @@ func buildRecipeSpecs(r *recipe.Recipe, params map[string]string, plans []recipe
 			}
 			captured[st.Capture] = true
 		}
-		specs[i] = recipeStepSpec{name: st.Name, run: plans[i].WouldRun, toks: toks}
+		specs[i] = recipeStepSpec{name: st.Name, run: plans[i].WouldRun, toks: toks, capture: st.Capture}
 		outPlans[i].Command = capSentinelRe.ReplaceAllString(rendered, "{$1}")
 	}
 	return specs, outPlans, nil
@@ -201,12 +210,62 @@ func (sp recipeStepSpec) match(args []string) error {
 			return fmt.Errorf("recipe step does not match the confirmed plan")
 		}
 		val := a[len(prefix) : len(a)-len(suffix)]
-		if strings.Contains(val, "<no value>") || strings.IndexFunc(val, unicode.IsControl) >= 0 ||
+		if strings.Contains(val, "<no value>") || unsafeCaptured(val) ||
 			(prefix == "" && strings.HasPrefix(val, "-")) {
 			return fmt.Errorf("captured value is not acceptable in the confirmed plan")
 		}
 	}
 	return nil
+}
+
+// unsafeCaptured reports a captured value that is not plain visible text:
+// control, format (bidi, zero-width), line and paragraph separator characters.
+func unsafeCaptured(val string) bool {
+	return strings.IndexFunc(val, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) >= 0 || safetext.Text(val) != val
+}
+
+// classifyRecipeSteps records each step's class for display. A step the session
+// would refuse is "blocked"; with no session every class is "unknown". Authorization
+// never reads this.
+func classifyRecipeSteps(sess *session.Session, specs []recipeStepSpec) {
+	for i := range specs {
+		sp := &specs[i]
+		sp.class = "unknown"
+		if sess == nil {
+			continue
+		}
+		path, err := RecipeStepPolicy(sess, sp.toks)
+		if err != nil {
+			sp.class = "blocked"
+			continue
+		}
+		if c, ok := sess.Class(path); ok {
+			sp.class = c
+		}
+	}
+}
+
+// captureWarnings names every step that captures output while a later step that
+// runs may write. If the captured value is then refused, the run stops after the
+// earlier step has already changed the tenant.
+func captureWarnings(specs []recipeStepSpec) []string {
+	var out []string
+	for i, sp := range specs {
+		if sp.capture == "" || !sp.run {
+			continue
+		}
+		for j := i + 1; j < len(specs); j++ {
+			if !specs[j].run || specs[j].class == "read-only" {
+				continue
+			}
+			out = append(out, fmt.Sprintf("step %d (%s) captures output that step %d (%s) may write with; if the captured value is refused the run stops after step %d has already run",
+				i+1, sp.name, j+1, specs[j].name, i+1))
+			break
+		}
+	}
+	return out
 }
 
 // checkRecipePolicy applies RecipeStepPolicy to every step that will run. It

@@ -61,8 +61,8 @@ func TestRecipeParamFormScreen_RequiredValidation(t *testing.T) {
 			t.Fatal("submit should not push when required param missing")
 		}
 	}
-	if !strings.Contains(s.err, "missing required") {
-		t.Errorf("err should mention 'missing required', got: %q", s.err)
+	if !strings.Contains(paramErr(s), "missing required") {
+		t.Errorf("err should mention 'missing required', got: %q", paramErr(s))
 	}
 }
 
@@ -83,8 +83,8 @@ func TestRecipeParamFormScreen_IntTypeValidation(t *testing.T) {
 			t.Fatal("submit should not push when int validation fails")
 		}
 	}
-	if !strings.Contains(s.err, "must be an integer") {
-		t.Errorf("err should mention int validation, got: %q", s.err)
+	if !strings.Contains(paramErr(s), "must be an integer") {
+		t.Errorf("err should mention int validation, got: %q", paramErr(s))
 	}
 }
 
@@ -175,7 +175,7 @@ func TestRecipeParamFormScreen_RefusesBuiltinStandingInForBrokenFile(t *testing.
 			t.Fatal("the built-in was run in place of the broken user file")
 		}
 	}
-	if !strings.Contains(s.err, "could not be parsed") {
-		t.Errorf("err = %q", s.err)
+	if !strings.Contains(paramErr(s), "could not be parsed") {
+		t.Errorf("err = %q", paramErr(s))
 	}
 }

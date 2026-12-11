@@ -107,8 +107,8 @@ func TestScreenFooters(t *testing.T) {
 	}{
 		{"list", loadedList(), []string{"enter:open", "/:filter", "n:new", "s:sort", "y:copy id", "ctrl+e:export", "ctrl+o:back", "q:quit", "F1:help"}, []string{"c:copy", " e:export", "esc:back"}},
 		{"detail", loadedDetail(), []string{"tab:associations", "e:edit", "D:delete", "y:copy id", "ctrl+e:export", "ctrl+o:back", "F1:help"}, []string{"E:edit", "d:delete", "c:copy", " e:export"}},
-		// Not migrated yet: the legacy HelpKeys string is ignored, only shell keys show.
-		{"recipes", NewRecipeListScreen(), []string{"ctrl+o:back", "H:home", "q:quit", "F1:help"}, []string{"n:new", "e:edit"}},
+		// T-5.3 migrated the recipe list: its keys come from Bindings.
+		{"recipes", NewRecipeListScreen(), []string{"n:new", "e:edit", "r:reload", "/:filter", "ctrl+o:back", "H:home", "q:quit", "F1:help"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			app := tui.NewApp(NewHomeScreen(nil), mdmTestSession())

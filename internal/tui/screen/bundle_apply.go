@@ -14,6 +14,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/bundle"
 	"github.com/TheJumpCloud/jc-cli/internal/resolve"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
@@ -49,9 +50,8 @@ type BundleApplyScreen struct {
 	result *bundle.ApplyResult
 	err    string
 
-	// scroll offsets the plan/result body so long output stays
-	// readable and the confirm/footer line never scrolls off.
-	scroll int
+	// pg scrolls the plan/result body by measured height.
+	pg t53Pager
 
 	width, height int
 }
@@ -76,10 +76,12 @@ func NewBundleApplyScreen(b *bundle.Bundle) *BundleApplyScreen {
 	ti.Focus()
 
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
 
-	return &BundleApplyScreen{bundle: b, groupInput: ti, spinner: sp}
+	s := &BundleApplyScreen{bundle: b, groupInput: ti, spinner: sp}
+	s.pg.src = s.bodyLines
+	return s
 }
 
 // doneBodyLines is the windowable body of the success stage — the
@@ -92,7 +94,7 @@ func (s *BundleApplyScreen) doneBodyLines() []string {
 	}
 	lines := make([]string, 0, len(s.result.Created)+2)
 	for _, c := range s.result.Created {
-		lines = append(lines, fmt.Sprintf("  %-13s %-50s %s", c.Kind, c.Name, c.ID))
+		lines = append(lines, fmt.Sprintf("  %-13s %s  %s", safe(c.Kind), safe(c.Name), safe(c.ID)))
 	}
 	if s.result.Bound {
 		lines = append(lines, "", "  Device group bound to the policy group.")
@@ -103,6 +105,21 @@ func (s *BundleApplyScreen) doneBodyLines() []string {
 func (s *BundleApplyScreen) Title() string { return "Apply bundle: " + s.bundle.Name }
 
 func (s *BundleApplyScreen) TextInputActive() bool { return s.stage == bundleApplyStageGroup }
+
+// Confirming: at the plan stage the next key is the apply decision.
+func (s *BundleApplyScreen) Confirming() bool { return s.stage == bundleApplyStagePlan }
+
+// Busy is work in flight. The plan build only reads, so it is also SafeToLeave;
+// the apply is a write and blocks leaving until it lands.
+func (s *BundleApplyScreen) Busy() bool {
+	return s.stage == bundleApplyStagePlanning || s.stage == bundleApplyStageApplying
+}
+func (s *BundleApplyScreen) SafeToLeave() bool { return s.stage == bundleApplyStagePlanning }
+
+// Dirty: a typed device group would be lost.
+func (s *BundleApplyScreen) Dirty() bool {
+	return s.stage == bundleApplyStageGroup && strings.TrimSpace(s.groupInput.Value()) != ""
+}
 
 func (s *BundleApplyScreen) Init() tea.Cmd { return textinput.Blink }
 
@@ -187,10 +204,55 @@ func (s *BundleApplyScreen) executeCmd() tea.Cmd {
 	}
 }
 
+func (s *BundleApplyScreen) startPlan() tea.Cmd {
+	s.stage = bundleApplyStagePlanning
+	return tea.Batch(s.spinner.Tick, s.planCmd(strings.TrimSpace(s.groupInput.Value())))
+}
+
+// apply is the explicit confirm at the plan stage. It is bound to lowercase y only.
+func (s *BundleApplyScreen) apply() tea.Cmd {
+	var err error
+	s.authorization, err = s.session.Authorize(s.action)
+	if err != nil {
+		s.stage = bundleApplyStageDone
+		s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
+		return nil
+	}
+	s.stage = bundleApplyStageApplying
+	return tea.Batch(s.spinner.Tick, s.executeCmd())
+}
+
+func (s *BundleApplyScreen) Bindings() []binding.Binding {
+	back := func() tea.Cmd { return popCmd() }
+	switch s.stage {
+	case bundleApplyStageGroup:
+		return []binding.Binding{
+			adv(groupAct, 100, "enter", "preview plan", []string{"enter"}, s.startPlan, nil),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil),
+		}
+	case bundleApplyStagePlanning:
+		return []binding.Binding{adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil)}
+	case bundleApplyStagePlan:
+		bs := []binding.Binding{
+			adv(groupAct, 100, "y", "apply", []string{"y"}, s.apply, nil),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil),
+			hid(back, nil, "n"),
+		}
+		return append(bs, s.pg.bindings()...)
+	case bundleApplyStageApplying:
+		return []binding.Binding{hid(teach("Applying: wait for it to finish (nothing is rolled back)"), nil, "esc")}
+	}
+	return append([]binding.Binding{
+		adv(groupNav, 70, "enter", "back", []string{"enter"}, back, nil),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, back, nil),
+	}, s.pg.bindings()...)
+}
+
 func (s *BundleApplyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.pg.resize(m.Width, m.Height)
 		return s, nil
 
 	case spinner.TickMsg:
@@ -202,6 +264,9 @@ func (s *BundleApplyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, nil
 
 	case bundlePlanMsg:
+		if s.stage != bundleApplyStagePlanning {
+			return s, nil // left or cancelled meanwhile: a late plan changes nothing
+		}
 		if m.err != nil {
 			s.stage = bundleApplyStageDone
 			s.err = m.err.Error()
@@ -218,105 +283,76 @@ func (s *BundleApplyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return s, nil
 		}
 		s.action, s.reviewed = action, digest
+		s.pg.off = 0
 		s.stage = bundleApplyStagePlan
 		return s, nil
 
 	case bundleApplyDoneMsg:
 		s.stage = bundleApplyStageDone
 		s.result = m.result
+		s.pg.off = 0
 		if m.err != nil {
 			s.err = m.err.Error()
 		}
 		return s, nil
 
 	case tea.KeyMsg:
-		switch s.stage {
-		case bundleApplyStageGroup:
-			switch m.String() {
-			case "esc":
-				return s, func() tea.Msg { return tui.PopScreenMsg{} }
-			case "enter":
-				s.stage = bundleApplyStagePlanning
-				return s, tea.Batch(s.spinner.Tick, s.planCmd(strings.TrimSpace(s.groupInput.Value())))
-			default:
-				var cmd tea.Cmd
-				s.groupInput, cmd = s.groupInput.Update(m)
-				return s, cmd
-			}
-		case bundleApplyStagePlan:
-			switch m.String() {
-			case "esc":
-				return s, func() tea.Msg { return tui.PopScreenMsg{} }
-			case "y":
-				var err error
-				s.authorization, err = s.session.Authorize(s.action)
-				if err != nil {
-					s.stage = bundleApplyStageDone
-					s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
-					return s, nil
-				}
-				s.stage = bundleApplyStageApplying
-				return s, tea.Batch(s.spinner.Tick, s.executeCmd())
-			case "up", "k":
-				s.scroll = clampScroll(s.scroll-1, len(s.plan.Steps))
-			case "down", "j":
-				s.scroll = clampScroll(s.scroll+1, len(s.plan.Steps))
-			}
-		case bundleApplyStageDone:
-			switch m.String() {
-			case "esc", "enter":
-				return s, func() tea.Msg { return tui.PopScreenMsg{} }
-			case "up", "k":
-				s.scroll = clampScroll(s.scroll-1, len(s.doneBodyLines()))
-			case "down", "j":
-				s.scroll = clampScroll(s.scroll+1, len(s.doneBodyLines()))
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
+		}
+		if s.stage == bundleApplyStageGroup {
+			var cmd tea.Cmd
+			s.groupInput, cmd = s.groupInput.Update(m)
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
+// bodyLines is the windowed body of the plan and done stages.
+func (s *BundleApplyScreen) bodyLines() []string {
+	switch s.stage {
+	case bundleApplyStagePlan:
+		lines := []string{style.SectionHeader.Render(fmt.Sprintf("Plan: %d steps - nothing created yet", len(s.plan.Steps))), ""}
+		for _, st := range s.plan.Steps {
+			lines = append(lines, fmt.Sprintf("  %-13s %s - %s", safe(st.Kind), safe(st.Name), safe(st.Detail)))
+		}
+		return lines
+	case bundleApplyStageDone:
+		var lines []string
+		if s.err != "" {
+			lines = append(lines, style.Error.Render("Apply failed:"))
+			// The error carries the exact cleanup commands, one per line.
+			lines = append(lines, t53Lines("  ", s.err)...)
+			if s.result != nil && len(s.result.Created) > 0 {
+				lines = append(lines, "", style.Error.Render(fmt.Sprintf("Created before the failure (NOT rolled back): %d", len(s.result.Created))))
+				lines = append(lines, s.doneBodyLines()...)
+			}
+			return lines
+		}
+		n := 0
+		if s.result != nil {
+			n = len(s.result.Created)
+		}
+		lines = append(lines, style.Success.Render(fmt.Sprintf("Applied %s v%s: %d objects created", safe(s.bundle.Name), safe(s.bundle.Version), n)), "")
+		return append(lines, s.doneBodyLines()...)
+	}
+	return nil
+}
+
 func (s *BundleApplyScreen) View() string {
-	var b strings.Builder
 	switch s.stage {
 	case bundleApplyStageGroup:
-		fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf(
-			"Apply %s v%s (%d policy units)", s.bundle.Name, s.bundle.Version, len(s.bundle.Policies))))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  Bind to a device group (optional):")
-		fmt.Fprintln(&b, "  "+s.groupInput.View())
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Enter preview plan · Esc cancel"))
-
+		return strings.Join([]string{
+			style.Subtitle.Render(fmt.Sprintf("Apply %s v%s (%d policy units)", safe(s.bundle.Name), safe(s.bundle.Version), len(s.bundle.Policies))),
+			"",
+			"  Bind to a device group (optional):",
+			"  " + s.groupInput.View(),
+		}, "\n")
 	case bundleApplyStagePlanning:
-		fmt.Fprintln(&b, s.spinner.View()+" Building apply plan (validating, resolving templates, checking for name conflicts)...")
-
-	case bundleApplyStagePlan:
-		fmt.Fprintln(&b, style.SectionHeader.Render(fmt.Sprintf("Plan: %d steps — nothing created yet", len(s.plan.Steps))))
-		fmt.Fprintln(&b)
-		lines := make([]string, 0, len(s.plan.Steps))
-		for _, st := range s.plan.Steps {
-			lines = append(lines, fmt.Sprintf("  %-13s %s — %s", st.Kind, st.Name, st.Detail))
-		}
-		fmt.Fprintln(&b, renderWindowed(lines, s.scroll, s.height, 4))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · y apply · Esc cancel"))
-
+		return s.spinner.View() + " Building apply plan (validating, resolving templates, checking for name conflicts)..."
 	case bundleApplyStageApplying:
-		fmt.Fprintln(&b, s.spinner.View()+" Applying (create-only; a failure stops and reports, nothing is rolled back)...")
-
-	case bundleApplyStageDone:
-		if s.err != "" {
-			fmt.Fprintln(&b, style.Error.Render("Apply failed:"))
-			fmt.Fprintln(&b, "  "+wrapTUIText(s.err, s.width-4))
-		} else {
-			fmt.Fprintln(&b, style.Success.Render(fmt.Sprintf(
-				"Applied %s v%s: %d objects created", s.bundle.Name, s.bundle.Version, len(s.result.Created))))
-			fmt.Fprintln(&b)
-			fmt.Fprintln(&b, renderWindowed(s.doneBodyLines(), s.scroll, s.height, 4))
-		}
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · Enter/Esc back"))
+		return s.spinner.View() + " Applying (create-only; a failure stops and reports, nothing is rolled back)..."
 	}
-	return b.String()
+	return s.pg.view()
 }
