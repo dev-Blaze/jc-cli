@@ -45,6 +45,10 @@ type App struct {
 	overlayScope   FrameScope
 	observers      []func(NavEvent)
 	MouseTranslate func(tea.MouseMsg) tea.MouseMsg
+	switchGuard    func() string
+	switchQuiesce  func(profile string) error
+	switchTo       string
+	startFlash     string
 }
 
 func NewApp(homeScreen Screen, sessions ...*session.Session) *App {
@@ -130,7 +134,11 @@ func (a *App) disposeAll() {
 	clear(a.pending)
 }
 func (a *App) Init() tea.Cmd {
-	var init, lookup tea.Cmd
+	var init, lookup, flash tea.Cmd
+	if a.startFlash != "" {
+		text := a.startFlash
+		flash = func() tea.Msg { return FlashMsg{Text: text, Severity: component.Info} }
+	}
 	if s := a.nav.Current(); s != nil {
 		init = scopeCmd(a.currentScope(), s.Init())
 	}
@@ -138,7 +146,7 @@ func (a *App) Init() tea.Cmd {
 		a.orgLookup = true
 		lookup = lookupOrgName(a.session, a.epoch)
 	}
-	return tea.Batch(init, lookup)
+	return tea.Batch(init, lookup, flash)
 }
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, a.update(msg, FrameScope{})
@@ -225,6 +233,8 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		a.sized = true
 		a.width, a.height = m.Width, m.Height
 		return a.sizeCurrent()
+	case SwitchProfileMsg:
+		return a.switchProfile(m.Profile)
 	case orgNameMsg:
 		if m.epoch != 0 && m.epoch != a.epoch {
 			return nil
@@ -435,4 +445,58 @@ func (a *App) helpText() string {
 		}
 	}
 	return strings.Join(hints, "  ")
+}
+
+// SwitchProfileMsg asks the shell to end this session and start one for Profile.
+// The shell refuses (flash, session unchanged) while a write, a draft or any
+// guarded work could be lost, or when the quiesce hook cannot stop the work.
+type SwitchProfileMsg struct{ Profile string }
+
+// SetSwitchHooks installs the profile-switch policy owned by the caller.
+// blocked returns a reason the switch must be refused ("" allows it); it is
+// asked when the switcher opens and again at commit. quiesce runs at commit,
+// after the shell's own checks and before anything is disposed: it must stop
+// and join the session's reads or return an error, which refuses the switch.
+func (a *App) SetSwitchHooks(blocked func() string, quiesce func(profile string) error) {
+	a.switchGuard, a.switchQuiesce = blocked, quiesce
+}
+
+// SwitchBlocked says why a profile switch cannot happen now, or "".
+func (a *App) SwitchBlocked() string {
+	switch {
+	case a.writing(a.nav.frames):
+		return "a write is in progress; wait for it to finish"
+	case !a.canLeave():
+		return "a screen has unsaved work; save or discard it first"
+	case a.switchGuard != nil:
+		return a.switchGuard()
+	}
+	return ""
+}
+
+// SwitchRequest reports the profile a finished program asked to switch to.
+func (a *App) SwitchRequest() (string, bool) { return a.switchTo, a.switchTo != "" }
+
+// FlashOnStart shows text once the program starts; the next session uses it to
+// say which identity it is now.
+func (a *App) FlashOnStart(text string) { a.startFlash = text }
+
+func (a *App) switchProfile(profile string) tea.Cmd {
+	if profile == "" {
+		return nil
+	}
+	if r := a.SwitchBlocked(); r != "" {
+		return flashCmdMsg("Profile not switched: " + r)
+	}
+	if a.switchQuiesce != nil {
+		if err := a.switchQuiesce(profile); err != nil {
+			return flashCmdMsg("Profile not switched: " + err.Error())
+		}
+	}
+	// Dispose every frame (cancels reads, timers, dispatchers), then end the
+	// program: the next session is built fresh by the caller.
+	a.switchTo = profile
+	a.quitting = true
+	a.disposeAll()
+	return tea.Quit
 }

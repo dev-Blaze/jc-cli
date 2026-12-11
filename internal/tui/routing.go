@@ -78,7 +78,6 @@ type frameCoverer interface{ Cover() tea.Cmd }
 type frameRevealer interface{ Reveal() tea.Cmd }
 type frameDisposer interface{ Dispose() }
 
-
 func scopeCmd(scope FrameScope, cmd tea.Cmd) tea.Cmd {
 	if cmd == nil {
 		return nil

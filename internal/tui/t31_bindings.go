@@ -80,13 +80,16 @@ func flashCmdMsg(text string) tea.Cmd {
 
 // refuseLeave is the one guard for quit, back, home and key-driven pops. It
 // returns a flash command when leaving is not allowed, else nil. ctrl+c skips
-// it. Decision: a write in flight refuses quit instead of deferring it; the
-// wait is short and ctrl+c remains the explicit hard quit.
+// it. Decision: a write in flight, or an unsaved draft, refuses quit instead of
+// deferring it; ctrl+c remains the explicit hard quit.
 func (a *App) refuseLeave(quitting bool) tea.Cmd {
 	if a.writing(a.nav.frames) {
 		return flashCmdMsg("Write in progress, wait for it to finish (ctrl+c quits now)")
 	}
-	if !quitting && !a.canLeave() {
+	if !a.canLeave() {
+		if quitting {
+			return flashCmdMsg("Unsaved draft: save or discard it before quitting (ctrl+c quits now)")
+		}
 		return flashCmdMsg("Finish work or save the draft before leaving")
 	}
 	return nil
