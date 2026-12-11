@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 // t54States are the dashboard, settings and MFA states whose advertised keys
@@ -138,5 +139,45 @@ func TestT54BindingsFollowState(t *testing.T) {
 		if h.Key == "," && h.Desc != "settings" {
 			t.Errorf(", is %q", h.Desc)
 		}
+	}
+}
+
+// F2 on the dashboard does not push a second dashboard; c reaches settings with
+// its migration flash through the bindings alone (no shell special case).
+func TestT54F2AndCAliasThroughBindings(t *testing.T) {
+	newUXEnv(t)
+	d := NewDashboardScreen()
+	bm := tui.BindingMap(d.Bindings())
+	cmd, ok := bm.Dispatch(tea.KeyMsg{Type: tea.KeyF2})
+	if !ok {
+		t.Fatal("f2 is not handled by the dashboard")
+	}
+	if f, isFlash := cmd().(tui.FlashMsg); !isFlash || !strings.Contains(f.Text, "Already on the dashboard") {
+		t.Errorf("f2 -> %T", cmd())
+	}
+	cmd, ok = bm.Dispatch(keyRune('c'))
+	if !ok {
+		t.Fatal("c is not handled")
+	}
+	var pushed, flashed bool
+	var walk func(c tea.Cmd)
+	walk = func(c tea.Cmd) {
+		if c == nil {
+			return
+		}
+		switch m := c().(type) {
+		case tea.BatchMsg:
+			for _, k := range m {
+				walk(k)
+			}
+		case tui.PushScreenMsg:
+			_, pushed = m.Screen.(*DashboardConfigScreen)
+		case tui.FlashMsg:
+			flashed = strings.Contains(m.Text, "moved to ,")
+		}
+	}
+	walk(cmd)
+	if !pushed || !flashed {
+		t.Errorf("c: pushed=%v flashed=%v", pushed, flashed)
 	}
 }

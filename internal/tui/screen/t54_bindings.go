@@ -75,6 +75,9 @@ func (d *DashboardScreen) Bindings() []binding.Binding {
 		adv(groupAct, 90, "r", "refresh", []string{"r"}, k(keyRune('r')), nil),
 		adv(groupNav, 85, "tab", "next widget", []string{"tab"}, k(tea.KeyMsg{Type: tea.KeyTab}), nil),
 		hid(k(tea.KeyMsg{Type: tea.KeyShiftTab}), nil, "shift+tab"),
+		// F2 is the global "open the dashboard": on the dashboard it would push a
+		// second one and refetch everything.
+		hid(func() tea.Cmd { return flashCmd("Already on the dashboard (r refreshes)", component.Info) }, nil, "f2"),
 		adv(groupAct, 40, ",", "settings", []string{","}, k(keyRune(',')), nil),
 		// c opened settings before ,; it still does, and says where it went.
 		hid(func() tea.Cmd {
