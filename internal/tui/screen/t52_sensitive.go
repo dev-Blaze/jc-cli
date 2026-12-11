@@ -16,11 +16,11 @@ import (
 // hand the exact payload paths to every NewAction / NewPlan.
 
 // secretWords are matched anywhere in a lower-cased URI, key or name.
-var secretWords = regexp.MustCompile(`password|passwd|passphrase|passcode|secret|credential|psk|preshared|pre-shared|recovery|private|token|certificate|pfx|p12|wpa|otp|bearer|apikey|api_key|encryptionkey|signingkey`)
+var secretWords = regexp.MustCompile(`pass($|[^a-z])|passw|passphrase|passcode|passwd|pwd|secret|credential|psk|preshared|pre-shared|recovery|private|token|certificate|pfx|p12|wpa|otp|bearer|apikey|api_key|encryptionkey|signingkey|connectionstring|cookie|jwt`)
 
 // secretKeyWord matches the word "key" where it is a word of its own
 // (RecoveryKey, KeyProtector, Product_Key) but not inside "Keyboard".
-var secretKeyWord = regexp.MustCompile(`(?i:(^|[^a-z])key($|[^a-z]))|[a-z]Key($|[^a-z])|(^|[^A-Za-z])Key[A-Z]`)
+var secretKeyWord = regexp.MustCompile(`(?i:(^|[^a-z])(pw|pin)($|[^a-z]))|[a-z](Pw|Pin)($|[^a-z])|(?i:(^|[^a-z])key($|[^a-z]))|[a-z]Key($|[^a-z])|(^|[^A-Za-z])Key[A-Z]`)
 
 // secretDescription is the catalog-definition backstop: Microsoft's prose
 // says the node carries a secret even when its URI does not.

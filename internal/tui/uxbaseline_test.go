@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
@@ -252,6 +253,15 @@ func (a *uxApp) collect() {
 			}
 			if b, ok := m.(tea.BatchMsg); ok {
 				next = append(next, b...)
+				continue
+			}
+			// tea.sequenceMsg is unexported: run its commands in order, as the runtime does.
+			if v := reflect.ValueOf(m); v.IsValid() && v.Kind() == reflect.Slice && v.Type().Name() == "sequenceMsg" {
+				for i := 0; i < v.Len(); i++ {
+					if c, _ := v.Index(i).Interface().(tea.Cmd); c != nil {
+						next = append(next, c)
+					}
+				}
 				continue
 			}
 			if m == nil {

@@ -81,7 +81,7 @@ func (d *DashboardScreen) Bindings() []binding.Binding {
 		adv(groupAct, 40, ",", "settings", []string{","}, k(keyRune(',')), nil),
 		// c opened settings before ,; it still does, and says where it went.
 		hid(func() tea.Cmd {
-			return tea.Batch(d.key(keyRune(',')), flashCmd("Settings moved to ,", component.Warn))
+			return tea.Sequence(flashCmd("Settings moved to ,", component.Warn), d.key(keyRune(',')))
 		}, nil, "c"),
 	}
 	if zone == "" {

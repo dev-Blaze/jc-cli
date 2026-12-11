@@ -310,6 +310,23 @@ func planStepLines(specs []recipeStepSpec) string {
 	return b.String()
 }
 
+// recipeHiddenFlag reports a flag whose value is never shown in a recipe review:
+// request bodies and headers (they carry tokens and nested secrets the key-name
+// redactor cannot see) and any flag named like a credential.
+func recipeHiddenFlag(flag string) bool {
+	name := strings.ToLower(strings.TrimLeft(flag, "-"))
+	switch name {
+	case "h", "header", "d", "data", "data-raw", "body", "b":
+		return true
+	}
+	for _, w := range []string{"pass", "pwd", "cookie", "jwt", "session", "signature", "code", "token", "secret", "auth", "key", "cred", "otp"} {
+		if strings.Contains(name, w) {
+			return true
+		}
+	}
+	return false
+}
+
 func redactedCommand(toks []string) string {
 	type slot struct{ key, prefix string }
 	fields := map[string]any{}
@@ -321,13 +338,17 @@ func redactedCommand(toks []string) string {
 		switch {
 		case strings.HasPrefix(tok, "-") && len(tok) > 1:
 			name, val, hasEq := strings.Cut(tok, "=")
-			if hasEq {
+			if hasEq && recipeHiddenFlag(name) {
+				out[i], flag = name+"=[redacted]", ""
+			} else if hasEq {
 				k := fmt.Sprintf("%03d %s", i, name)
 				fields[k], slots[i] = val, slot{k, name + "="}
 				flag = ""
 			} else {
 				out[i], flag = tok, tok
 			}
+		case flag != "" && recipeHiddenFlag(flag):
+			out[i], flag = "[redacted]", ""
 		default:
 			label := "arg"
 			if flag != "" {

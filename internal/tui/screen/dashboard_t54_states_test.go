@@ -165,11 +165,14 @@ func TestT54F2AndCAliasThroughBindings(t *testing.T) {
 		if c == nil {
 			return
 		}
-		switch m := c().(type) {
-		case tea.BatchMsg:
-			for _, k := range m {
+		msg := c()
+		if kids, ok := uxChildren(msg); ok { // tea.BatchMsg or tea.sequenceMsg
+			for _, k := range kids {
 				walk(k)
 			}
+			return
+		}
+		switch m := msg.(type) {
 		case tui.PushScreenMsg:
 			_, pushed = m.Screen.(*DashboardConfigScreen)
 		case tui.FlashMsg:
