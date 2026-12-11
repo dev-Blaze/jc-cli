@@ -178,8 +178,7 @@ func buildTUIApp(pins []string, notice, writesBlocked string) *tuiBuild {
 	// step is a child process pinned to this session, never a viper change.
 	screen.RecipeDispatcher = newTUIRecipeDispatcher(sess)
 
-	// T-6.2 seam: the integrator calls installTUITerminal(app) here, once per
-	// fresh App, before the program is created.
+	installTUITerminal(app)
 	if notice != "" {
 		app.FlashOnStart(notice)
 	}
