@@ -7,7 +7,9 @@ import (
 	"sync"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -182,4 +184,30 @@ func t53Class(class string) string {
 		return "unknown"
 	}
 	return class
+}
+
+// t53PickBindings returns pl's bindings with movement keys that cannot move
+// (previous/first on the first row, next/last on the last) demoted to hidden
+// aliases, so the footer never advertises a key that does nothing. items is the
+// full list in display order; with a filter applied the list is left as is.
+func t53PickBindings[T any](pl *component.PickList[T], id func(T) string, items []T) []binding.Binding {
+	bs := pl.Bindings()
+	sel, ok := pl.Selected()
+	if !ok || pl.Filter() != "" || len(items) == 0 {
+		return bs
+	}
+	first, last := id(items[0]) == id(sel), id(items[len(items)-1]) == id(sel)
+	for i, b := range bs {
+		switch b.Key.Help().Key {
+		case "k", "g":
+			if first {
+				bs[i].Key = key.NewBinding(key.WithKeys(b.Key.Keys()...))
+			}
+		case "j", "G":
+			if last {
+				bs[i].Key = key.NewBinding(key.WithKeys(b.Key.Keys()...))
+			}
+		}
+	}
+	return bs
 }

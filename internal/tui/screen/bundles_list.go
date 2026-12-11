@@ -23,6 +23,7 @@ var newV2ClientForBundles = api.NewV2Client
 // when the screen is built and again on r.
 type BundlesListScreen struct {
 	pl            *component.PickList[*bundle.Bundle]
+	items         []*bundle.Bundle
 	width, height int
 }
 
@@ -60,6 +61,7 @@ func bundleRow(b *bundle.Bundle) json.RawMessage {
 func (s *BundlesListScreen) reload() {
 	bundles, err := bundle.LoadAll()
 	s.pl.Err = err
+	s.items = bundles
 	s.pl.SetItems(bundles)
 }
 
@@ -72,11 +74,11 @@ func (s *BundlesListScreen) Init() tea.Cmd { return nil }
 func (s *BundlesListScreen) TextInputActive() bool { return s.pl.Filtering() }
 
 func (s *BundlesListScreen) Bindings() []binding.Binding {
-	bs := s.pl.Bindings()
+	bs := t53PickBindings(s.pl, func(b *bundle.Bundle) string { return b.Name }, s.items)
 	if s.pl.Filtering() {
 		return bs
 	}
-	bs = append(bs, adv(groupNav, 40, "r", "reload", []string{"r"}, func() tea.Cmd { s.reload(); return nil }, nil))
+	bs = append(bs, adv(groupNav, 40, "r", "reload", []string{"r"}, func() tea.Cmd { s.reload(); return flashCmd("Bundles reloaded", component.Info) }, nil))
 	if s.pl.Filter() == "" {
 		bs = append(bs, adv(groupNav, 30, "esc", "back", []string{"esc"}, popCmd, nil))
 	}

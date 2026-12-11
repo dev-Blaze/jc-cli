@@ -252,12 +252,13 @@ func (s *RecipeParamFormScreen) View() string {
 		if f.def.Type != "" && f.def.Type != "string" {
 			label += fmt.Sprintf(" (%s)", safe(f.def.Type))
 		}
-		labelStyle := style.ResourceName
+		labelStyle, marker := style.ResourceName, "  "
 		if i == s.focused {
-			labelStyle = style.SelectedRow
+			// The marker is text so focus survives mono and ASCII rendering.
+			labelStyle, marker = style.SelectedRow, style.Glyphs().Focus+" "
 			focus = len(lines) + 1
 		}
-		lines = append(lines, labelStyle.Render("  "+label), "    "+f.input.View())
+		lines = append(lines, labelStyle.Render(marker+label), "    "+f.input.View())
 		if f.def.Description != "" {
 			lines = append(lines, "    "+style.DimRow.Render(safe(f.def.Description)))
 		}

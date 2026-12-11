@@ -149,7 +149,7 @@ func (s *RecipeListScreen) Bindings() []binding.Binding {
 			adv(groupAct, 90, "n/esc", "cancel", []string{"n", "esc"}, func() tea.Cmd { return s.answer(false) }, nil),
 		}
 	}
-	bs := s.pl.Bindings()
+	bs := t53PickBindings(s.pl, func(r *recipe.Recipe) string { return r.Name }, s.all)
 	if s.pl.Filtering() {
 		return bs
 	}
