@@ -28,6 +28,9 @@ func newTUICmd() *cobra.Command {
 			entries := tui.BuildRegistry()
 			home := screen.NewHomeScreen(entries)
 			app := tui.NewApp(home, session)
+			// :/ctrl+k palette overlay and session-scoped recents of every navigation.
+			// T-6.1: pass a screen.PaletteAction here to advertise the profile switcher.
+			screen.InstallPalette(app, entries, session, nil)
 			app.InstallGlobal(binding.Binding{Key: tui.ContractKeyMap.Dashboard, Group: "Global", Priority: 12, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
 				return func() tea.Msg { return tui.PushScreenMsg{Screen: screen.NewDashboardScreen()} }
 			}})

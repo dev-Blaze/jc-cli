@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"reflect"
 	"strings"
 	"time"
 
@@ -39,6 +40,9 @@ type App struct {
 	quitting       bool
 	NewHelpScreen  func() Screen // retained for source compatibility
 	globals        []binding.Binding
+	overlay        Overlay
+	overlayScope   FrameScope
+	observers      []func(NavEvent)
 	MouseTranslate func(tea.MouseMsg) tea.MouseMsg
 }
 
@@ -89,7 +93,7 @@ func (a *App) sizeCurrent() tea.Cmd {
 		return nil
 	}
 	b := BodyBounds(a.width, a.height, a.headerView(), a.footerView())
-	return a.updateFrame(a.nav.Depth()-1, tea.WindowSizeMsg{Width: b.Width, Height: b.Height})
+	return tea.Batch(a.updateFrame(a.nav.Depth()-1, tea.WindowSizeMsg{Width: b.Width, Height: b.Height}), a.sizeOverlay())
 }
 func (a *App) unmount() {
 	s := a.nav.Current()
@@ -162,12 +166,15 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		origin = m.scope
 		msg = m.msg
 		intent = m.intent
+		if a.overlay != nil && origin == a.overlayScope {
+			return a.overlayMsg(msg)
+		}
 		if a.index(origin) < 0 {
 			return nil
 		}
 		if m.intent && origin != a.currentScope() {
 			switch msg.(type) {
-			case PushScreenMsg, PopScreenMsg, ReplaceScreenMsg, FlashMsg, helpPushMsg:
+			case PushScreenMsg, PopScreenMsg, ReplaceScreenMsg, FlashMsg, helpPushMsg, homeMsg:
 				return nil
 			}
 		}
@@ -202,7 +209,18 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		return nil
 	case tea.KeyMsg:
 		return a.routeKey(m)
+	case OpenOverlayMsg:
+		if origin.id != 0 && origin != a.currentScope() {
+			return nil
+		}
+		return a.openOverlay(m.Overlay)
+	case CloseOverlayMsg:
+		a.closeOverlay()
+		return m.Then
 	case tea.MouseMsg:
+		if a.overlay != nil {
+			return nil // the overlay owns the pointer; there is nothing to click in it yet
+		}
 		if a.MouseTranslate != nil {
 			msg = a.MouseTranslate(m)
 		}
@@ -211,6 +229,10 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		a.nav.frames[a.nav.Depth()-1].help = true
 		return cmd
 	case homeMsg:
+		if cmd := a.refuseLeave(false); cmd != nil {
+			return cmd
+		}
+		a.closeOverlay()
 		if a.nav.Depth() > 1 {
 			cmd := a.update(PopScreenMsg{}, origin)
 			if a.nav.Depth() > 1 {
@@ -220,11 +242,17 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		}
 		return nil
 	case PushScreenMsg:
+		// shortcut: remove once T-5.4 Dashboard Bindings() merge (identify the Dashboard by type until F2 can check the current destination).
+		if current, next := reflect.TypeOf(a.nav.Current()), reflect.TypeOf(m.Screen); current != nil && current == next && current.Kind() == reflect.Ptr && current.Elem().Name() == "DashboardScreen" {
+			return nil
+		}
+		a.closeOverlay()
 		var cover tea.Cmd
 		if c, ok := a.nav.Current().(frameCoverer); ok {
 			cover = scopeCmd(a.currentScope(), c.Cover())
 		}
 		a.mount(m.Screen)
+		a.notify(NavPush, nil)
 		size := a.sizeCurrent()
 		init := scopeCmd(a.currentScope(), a.nav.Current().Init())
 		return tea.Batch(cover, size, init)
@@ -234,7 +262,9 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 			a.disposeAll()
 			return tea.Quit
 		}
+		a.closeOverlay()
 		a.unmount()
+		a.notify(NavPop, nil)
 		var reveal tea.Cmd
 		if r, ok := a.nav.Current().(frameRevealer); ok {
 			reveal = scopeCmd(a.currentScope(), r.Reveal())
@@ -255,8 +285,10 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 			d.Dispose()
 		}
 		delete(a.pending, old)
+		a.closeOverlay()
 		a.nav.frames = a.nav.frames[:a.nav.Depth()-1]
 		a.mount(m.Screen)
+		a.notify(NavReplace, nil)
 		size := a.sizeCurrent()
 		init := scopeCmd(a.currentScope(), a.nav.Current().Init())
 		return tea.Batch(size, init)
@@ -308,9 +340,13 @@ func (a *App) View() string {
 	if header != "" {
 		parts = append(parts, header)
 	}
-	if content := strings.TrimRight(screen.View(), "\n"); content != "" {
+	content := strings.TrimRight(screen.View(), "\n")
+	var b Bounds
+	if a.sized && a.height > 0 {
+		b = BodyBounds(a.width, a.height, header, footer)
+	}
+	if content != "" {
 		if a.sized && a.height > 0 {
-			b := BodyBounds(a.width, a.height, header, footer)
 			lines := strings.Split(content, "\n")
 			if len(lines) > b.Height {
 				lines = lines[:b.Height]
@@ -320,9 +356,13 @@ func (a *App) View() string {
 			}
 			content = strings.Join(lines, "\n")
 		}
-		if content != "" {
-			parts = append(parts, content)
-		}
+	}
+	if a.overlay != nil {
+		// The overlay covers the body only; header and footer stay put.
+		content = a.drawOverlay(content, b)
+	}
+	if content != "" {
+		parts = append(parts, content)
 	}
 	if footer != "" {
 		parts = append(parts, footer)
@@ -355,7 +395,7 @@ func (a *App) footerView() string {
 	bar.Breadcrumbs = nil
 	bar.Confirm = confirming(a.nav.Current())
 	bar.Help = a.helpText()
-	if a.nav.Depth() == 0 || !a.nav.frames[a.nav.Depth()-1].help {
+	if a.overlay == nil && (a.nav.Depth() == 0 || !a.nav.frames[a.nav.Depth()-1].help) {
 		bar.HelpKey = "F1:help"
 	}
 	return bar.View()

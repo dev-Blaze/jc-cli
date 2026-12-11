@@ -24,7 +24,7 @@ func (a *App) InstallGlobal(b binding.Binding) { a.globals = append(a.globals, b
 func (a *App) BrowseMode() bool { return a.browsing() }
 
 func (a *App) browsing() bool {
-	if a.nav.Current() == nil || confirming(a.nav.Current()) {
+	if a.nav.Current() == nil || a.overlay != nil || confirming(a.nav.Current()) {
 		return false
 	}
 	if s, ok := a.nav.Current().(TextInputScreen); ok && s.TextInputActive() {
@@ -133,6 +133,14 @@ func (a *App) activeBindings() BindingMap {
 	if a.nav.Depth() > 0 && a.nav.frames[a.nav.Depth()-1].help {
 		return nil
 	}
+	if a.overlay != nil {
+		// The overlay owns the keyboard: no screen or global key reaches past it.
+		p, _ := a.overlay.(BindingProvider)
+		if p == nil {
+			return nil
+		}
+		return p.Bindings()
+	}
 	out := append(BindingMap{}, a.screenBindings()...)
 	return append(out, a.globals...)
 }
@@ -173,6 +181,12 @@ func (a *App) routeKey(m tea.KeyMsg) tea.Cmd {
 	if a.nav.frames[a.nav.Depth()-1].help {
 		return a.updateFrame(a.nav.Depth()-1, m)
 	}
+	if a.overlay != nil {
+		if m.Type == tea.KeyF1 {
+			return nil // no help over an overlay; its own hints are in the footer
+		}
+		return a.updateOverlay(m, true)
+	}
 	// F1 remains available even in a modal or text field.
 	if m.Type == tea.KeyF1 {
 		cmd, _ := BindingMap(a.globals).Dispatch(m)
@@ -185,7 +199,7 @@ func (a *App) routeKey(m tea.KeyMsg) tea.Cmd {
 		return a.updateFrame(a.nav.Depth()-1, m)
 	}
 	if a.browsing() {
-		// Dashboard has not migrated to bindings: its settings key moved to , and c stays as an alias.
+		// shortcut: remove once T-5.4 Dashboard Bindings() merge (Dashboard still uses legacy key dispatch; its settings key moved to , and c stays an alias).
 		if reflect.Indirect(reflect.ValueOf(a.nav.Current())).Type().Name() == "DashboardScreen" && (m.String() == "," || m.String() == "c") {
 			cmd := a.updateFrame(a.nav.Depth()-1, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
 			if m.String() == "c" {
