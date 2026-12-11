@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/config"
@@ -70,6 +71,19 @@ func tuiLaunchPins() []string {
 	return pins
 }
 
+// freezeTUIFlagSettings keeps --region and --api-key in effect for the whole
+// run. Every NewRootCmd (installTUIActions builds one per session) rebinds the
+// flags in viper, and a rebound flag that was not passed reads as empty, so the
+// values would silently fall back to config or default after the first build.
+// viper.Set outranks the flag binding and is in-process only.
+func freezeTUIFlagSettings() {
+	for _, k := range []string{"region", "api_key"} {
+		if v := viper.GetString(k); v != "" {
+			viper.Set(k, v)
+		}
+	}
+}
+
 // runTUILoop runs sessions until the user quits. A profile switch ends one
 // session and starts the next from scratch: fresh session, caches, registry,
 // palette, recents and recipe runner. Nothing of the old session is reused, and
@@ -77,6 +91,7 @@ func tuiLaunchPins() []string {
 // between programs, after the old session's work has been stopped.
 func runTUILoop(run func(*tui.App) error) error {
 	pins := tuiLaunchPins()
+	freezeTUIFlagSettings()
 	var undo func() // puts back the profile the TUI was launched with
 	defer func() {
 		if undo != nil {

@@ -761,3 +761,30 @@ func TestT61QuitWithDirtyDraftThroughTheShell(t *testing.T) {
 		}
 	})
 }
+
+// The flag-derived region and key must survive the NewRootCmd each session
+// build performs, or a switched session would quietly use another region.
+func TestT61RegionFlagSurvivesSessionRebuilds(t *testing.T) {
+	e := newT61Env(t)
+	root := NewRootCmd()
+	if err := root.PersistentFlags().Set("region", "eu"); err != nil {
+		t.Fatal(err)
+	}
+	var hosts []string
+	t61Sessions(t,
+		func(l *t61Loop, a *session.Session) {
+			hosts = append(hosts, a.Hosts().Region+"/"+api.CurrentHosts().Region)
+			l.key("P", "down", "enter")
+		},
+		func(l *t61Loop, b *session.Session) {
+			hosts = append(hosts, b.Hosts().Region+"/"+api.CurrentHosts().Region)
+			if b.Fetcher().Identity().Region != "eu" || b.Hosts().V1 == "" {
+				t.Fatalf("B identity = %+v", b.Fetcher().Identity())
+			}
+		},
+	)
+	if strings.Join(hosts, ",") != "eu/eu,eu/eu" {
+		t.Fatalf("region by session (snapshot/live) = %v", hosts)
+	}
+	e.assertConfigUntouched()
+}
