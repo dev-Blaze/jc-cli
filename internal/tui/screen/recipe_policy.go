@@ -57,15 +57,19 @@ func RecipeStepPolicy(sess *session.Session, args []string) (string, error) {
 			return "", fmt.Errorf("recipe step flag --%s is not permitted", name)
 		}
 	}
+	// Nested dispatch that would start another session, fan out over other
+	// profiles or run another recipe is never a recipe step, whatever its class.
+	for _, nested := range []string{"jc tui", "jc mcp", "jc multi", "jc recipe"} {
+		if path == nested || strings.HasPrefix(path, nested+" ") {
+			return "", fmt.Errorf("%s cannot run inside a recipe", path)
+		}
+	}
 	switch class {
 	case "read-only":
 		if sess == nil || sess.Profile() == "" {
 			return "", fmt.Errorf("recipe steps blocked: no profile is attached to this session")
 		}
 	case "mutating", "destructive":
-		if path == "jc multi" || strings.HasPrefix(path, "jc recipe ") {
-			return "", fmt.Errorf("%s cannot run inside a recipe", path)
-		}
 		if !sess.Writable() {
 			return "", fmt.Errorf("profile %q does not permit tenant writes", sess.Profile())
 		}

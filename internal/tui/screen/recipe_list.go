@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -8,9 +9,10 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -28,34 +30,52 @@ var builtInLoader = func() ([]*recipe.Recipe, error) {
 // RecipeListScreen displays the merged built-in + user recipe catalog.
 type RecipeListScreen struct {
 	all         []*recipe.Recipe
-	filtered    []*recipe.Recipe
 	userRecipes map[string]bool // name → true for user-authored
-	cursor      int
-	filter      textinput.Model
-	filtering   bool
+	pl          *component.PickList[*recipe.Recipe]
 	width       int
 	height      int
 	err         string
 	loaded      bool
 
-	// confirmPrompt is non-empty when the screen is asking the operator
-	// to confirm a one-off action (currently: "save builtin X as user
-	// copy before editing?"). y/Y triggers confirmAction; anything else
-	// dismisses without running it. Inline state instead of a sub-screen
-	// keeps the `e` flow on builtins to a single keypress.
+	// confirmPrompt is non-empty when the screen is asking the operator to
+	// confirm a one-off local action (currently: "save builtin X as user copy
+	// before editing?"). Lowercase y runs confirmAction; n or esc dismisses; any
+	// other key is inert. It is a local file write, not a tenant write.
 	confirmPrompt string
 	confirmAction func() (tea.Model, tea.Cmd)
 }
 
 // NewRecipeListScreen creates a recipe list screen.
 func NewRecipeListScreen() *RecipeListScreen {
-	ti := textinput.New()
-	ti.Placeholder = "Type to filter recipes..."
-	ti.CharLimit = 64
+	s := &RecipeListScreen{}
+	s.pl = component.NewPickList(component.PickListOptions[*recipe.Recipe]{
+		ID:     func(r *recipe.Recipe) string { return r.Name },
+		Search: func(r *recipe.Recipe) string { return r.Name + " " + r.Description + " " + strings.Join(r.Tags, " ") },
+		Row:    s.row,
+		Noun:   "recipes",
+		Specs: []component.Column{
+			{Key: "name", Title: "Name", MinWidth: 12, Flex: 2},
+			{Key: "source", Title: "Source", MinWidth: 7},
+			{Key: "params", Title: "Params", MinWidth: 6, Align: component.AlignRight, Sort: component.SortNumber},
+			{Key: "steps", Title: "Steps", MinWidth: 5, Align: component.AlignRight, Sort: component.SortNumber},
+			{Key: "tags", Title: "Tags", MinWidth: 6, Flex: 1},
+			{Key: "description", Title: "Description", MinWidth: 10, Flex: 3},
+		},
+	})
+	s.pl.Loading = true
+	return s
+}
 
-	return &RecipeListScreen{
-		filter: ti,
+func (s *RecipeListScreen) row(r *recipe.Recipe) json.RawMessage {
+	src := "builtin"
+	if s.userRecipes[r.Name] {
+		src = "user"
 	}
+	b, _ := json.Marshal(map[string]any{
+		"name": safe(r.Name), "source": src, "params": len(r.Parameters), "steps": len(r.Steps),
+		"tags": safe(strings.Join(r.Tags, ",")), "description": safe(r.Description),
+	})
+	return b
 }
 
 func (s *RecipeListScreen) Title() string { return "Recipes" }
@@ -63,17 +83,12 @@ func (s *RecipeListScreen) Title() string { return "Recipes" }
 // SetSession implements session.Consumer; local recipe editing remains available.
 func (s *RecipeListScreen) SetSession(*session.Session) {}
 
-// TextInputActive includes both filter mode and the confirm prompt:
-// the app uses this to decide whether to swallow single-key globals
-// like 'q' (quit) before the screen sees them. Filter mode obviously
-// needs that suppression; the confirm prompt does too, because 'q'
-// while the prompt is up should dismiss the prompt (via the default
-// branch in updateConfirmMode) rather than quit the whole TUI.
-// Bugbot caught the regression on PR #35 — the original commit only
-// returned s.filtering and confirm-mode 'q' quit the app.
-func (s *RecipeListScreen) TextInputActive() bool {
-	return s.filtering || s.confirmPrompt != ""
-}
+// TextInputActive covers the filter prompt, where letters are text. The save-as-copy
+// prompt is a confirmation (Confirming), not text.
+func (s *RecipeListScreen) TextInputActive() bool { return s.pl.Filtering() }
+
+// Confirming reports the save-as-copy prompt, which owns the next key.
+func (s *RecipeListScreen) Confirming() bool { return s.confirmPrompt != "" }
 
 func (s *RecipeListScreen) Init() tea.Cmd {
 	s.loadRecipes()
@@ -82,9 +97,13 @@ func (s *RecipeListScreen) Init() tea.Cmd {
 
 // loadRecipes pulls the full catalog and marks which entries are user-authored.
 func (s *RecipeListScreen) loadRecipes() {
+	s.err = ""
+	s.pl.Err = nil
 	all, err := recipeLoader()
 	if err != nil {
 		s.err = err.Error()
+		s.pl.Err = err
+		s.pl.Loading = false
 		return
 	}
 	builtin, _ := builtInLoader()
@@ -105,167 +124,109 @@ func (s *RecipeListScreen) loadRecipes() {
 		userNames[r.Name] = true
 	}
 
-	s.all = all
+	sorted := append([]*recipe.Recipe(nil), all...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
+	s.all = sorted
 	s.userRecipes = make(map[string]bool, len(all))
 	for _, r := range all {
 		s.userRecipes[r.Name] = userNames[r.Name] || !builtInNames[r.Name]
 	}
-	s.applyFilter()
+	s.pl.Loading = false
+	s.pl.SetItems(sorted)
 	s.loaded = true
 }
 
-// applyFilter narrows s.filtered based on the current filter input.
-func (s *RecipeListScreen) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(s.filter.Value()))
-	if q == "" {
-		s.filtered = s.all
-		s.clampCursor()
-		return
-	}
-	s.filtered = nil
-	for _, r := range s.all {
-		hay := strings.ToLower(r.Name + " " + r.Description + " " + strings.Join(r.Tags, " "))
-		if strings.Contains(hay, q) {
-			s.filtered = append(s.filtered, r)
-		}
-	}
-	sort.Slice(s.filtered, func(i, j int) bool { return s.filtered[i].Name < s.filtered[j].Name })
-	s.clampCursor()
+func (s *RecipeListScreen) size() {
+	s.pl.Width, s.pl.Height = s.width, s.height
 }
 
-func (s *RecipeListScreen) clampCursor() {
-	if s.cursor >= len(s.filtered) {
-		s.cursor = len(s.filtered) - 1
+// Bindings are the keys of the current mode. The PickList owns movement,
+// filtering and Enter; this screen adds new, edit and reload.
+func (s *RecipeListScreen) Bindings() []binding.Binding {
+	if s.confirmPrompt != "" {
+		return []binding.Binding{
+			adv(groupAct, 100, "y", "save copy", []string{"y"}, func() tea.Cmd { return s.answer(true) }, nil),
+			adv(groupAct, 90, "n/esc", "cancel", []string{"n", "esc"}, func() tea.Cmd { return s.answer(false) }, nil),
+		}
 	}
-	if s.cursor < 0 {
-		s.cursor = 0
+	bs := s.pl.Bindings()
+	if s.pl.Filtering() {
+		return bs
 	}
+	_, ok := s.pl.Selected()
+	bs = append(bs,
+		adv(groupAct, 80, "n", "new", []string{"n"}, func() tea.Cmd { return s.cmd(s.startNewRecipe()) }, nil),
+		adv(groupAct, 75, "e", "edit", []string{"e"}, func() tea.Cmd { return s.cmd(s.editSelected()) }, func() bool { return ok }),
+		adv(groupNav, 40, "r", "reload", []string{"r"}, func() tea.Cmd {
+			s.loadRecipes()
+			return flashCmd("Recipes reloaded", component.Info)
+		}, nil),
+	)
+	if !s.pl.Filtering() && s.pl.Filter() == "" {
+		bs = append(bs, adv(groupNav, 30, "esc", "back", []string{"esc"}, popCmd, nil))
+	}
+	return bs
+}
+
+// cmd lets a handler that returns (model, cmd) serve as a binding handler.
+func (s *RecipeListScreen) cmd(_ tea.Model, c tea.Cmd) tea.Cmd { return c }
+
+func (s *RecipeListScreen) answer(yes bool) tea.Cmd {
+	action := s.confirmAction
+	s.confirmPrompt, s.confirmAction = "", nil
+	if yes && action != nil {
+		_, c := action()
+		return c
+	}
+	return nil
 }
 
 func (s *RecipeListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = msg.Width
-		s.height = msg.Height
+		s.width, s.height = msg.Width, msg.Height
+		s.size()
 		return s, nil
 
 	case editorFinishedMsg:
 		return s.handleEditorFinished(msg)
 
+	case component.PickListEvent[*recipe.Recipe]:
+		if msg.Kind == component.PickListEnter {
+			return s.open(msg.Item)
+		}
+		return s, nil
+
 	case tea.KeyMsg:
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(msg); ok {
+			return s, cmd
+		}
 		if s.confirmPrompt != "" {
-			return s.updateConfirmMode(msg)
+			return s, nil
 		}
-		if s.filtering {
-			return s.updateFilterMode(msg)
+		if s.pl.Filtering() {
+			return s, s.pl.Update(msg)
 		}
-		return s.updateBrowseMode(msg)
 	}
 	return s, nil
 }
 
-// updateConfirmMode handles the y/n response to a confirmation prompt.
-// y/Y runs the deferred action; everything else dismisses without action.
-func (s *RecipeListScreen) updateConfirmMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "y", "Y":
-		action := s.confirmAction
-		s.confirmPrompt = ""
-		s.confirmAction = nil
-		if action != nil {
-			return action()
-		}
-		return s, nil
-	default:
-		s.confirmPrompt = ""
-		s.confirmAction = nil
-		return s, nil
-	}
-}
-
-// handleEditorFinished re-validates the edited file, reloads the
-// catalog so the list reflects the new recipe (or the now-valid edits),
-// and surfaces parse/validation errors as a flash. The file is left on
-// disk in both success and failure paths — the operator's work is never
-// deleted just because they introduced a typo.
+// handleEditorFinished re-validates the edited file, reloads the catalog so
+// the list reflects the new recipe (or the now-valid edits), and surfaces
+// parse/validation errors as a flash. The file is left on disk in both success
+// and failure paths: the operator's work is never deleted over a typo.
 func (s *RecipeListScreen) handleEditorFinished(msg editorFinishedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		return s, func() tea.Msg {
-			return tui.FlashMsg{Text: fmt.Sprintf("Editor exited with error: %v", msg.err)}
+			return tui.FlashMsg{Text: safe(fmt.Sprintf("Editor exited with error: %v", msg.err)), Severity: component.Warn}
 		}
 	}
-	flashText := validateEditedFile(msg.path)
+	flashText, sev := validateEditedFile(msg.path), component.Warn
 	if flashText == "" {
-		flashText = fmt.Sprintf("Saved %s", filepath.Base(msg.path))
+		flashText, sev = fmt.Sprintf("Saved %s", filepath.Base(msg.path)), component.Success
 	}
 	s.loadRecipes()
-	return s, func() tea.Msg { return tui.FlashMsg{Text: flashText} }
-}
-
-func (s *RecipeListScreen) updateFilterMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		s.filtering = false
-		s.filter.Blur()
-		s.filter.SetValue("")
-		s.applyFilter()
-		return s, nil
-	case "enter":
-		s.filtering = false
-		s.filter.Blur()
-		return s.openSelected()
-	case "up", "ctrl+p":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "ctrl+n":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-		return s, nil
-	}
-	var cmd tea.Cmd
-	s.filter, cmd = s.filter.Update(msg)
-	s.applyFilter()
-	return s, cmd
-}
-
-func (s *RecipeListScreen) updateBrowseMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		return s.openSelected()
-	case "esc":
-		// Note: "q" is not handled here because the app-level GlobalKeyMap.Quit
-		// intercepts single-key "q" before screens see it (TextInputActive() is
-		// false in browse mode). Users quit with "q" globally and navigate back
-		// with "esc".
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "j", "down":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-	case "g":
-		s.cursor = 0
-	case "G":
-		s.cursor = len(s.filtered) - 1
-		s.clampCursor()
-	case "/":
-		s.filtering = true
-		return s, s.filter.Focus()
-	case "r":
-		s.loadRecipes()
-		return s, func() tea.Msg { return tui.FlashMsg{Text: "Recipes reloaded"} }
-	case "n":
-		return s.startNewRecipe()
-	case "e":
-		return s.editSelected()
-	}
-	return s, nil
+	return s, func() tea.Msg { return tui.FlashMsg{Text: safe(flashText), Severity: sev} }
 }
 
 // startNewRecipe writes the starter template to RecipesDir() under a
@@ -276,7 +237,7 @@ func (s *RecipeListScreen) startNewRecipe() (tea.Model, tea.Cmd) {
 	path, err := writeStarterRecipe()
 	if err != nil {
 		return s, func() tea.Msg {
-			return tui.FlashMsg{Text: fmt.Sprintf("Could not create recipe: %v", err)}
+			return tui.FlashMsg{Text: safe(fmt.Sprintf("Could not create recipe: %v", err)), Severity: component.Warn}
 		}
 	}
 	return s, execEditor(path)
@@ -288,27 +249,27 @@ func (s *RecipeListScreen) startNewRecipe() (tea.Model, tea.Cmd) {
 // — the operator's choice keeps the path explicit instead of silently
 // shadowing a builtin.
 func (s *RecipeListScreen) editSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
+	selected, ok := s.pl.Selected()
+	if !ok {
 		return s, nil
 	}
-	selected := s.filtered[s.cursor]
 	if s.userRecipes[selected.Name] {
 		path := userRecipeFile(selected.Name)
 		if path == "" {
 			return s, func() tea.Msg {
-				return tui.FlashMsg{Text: fmt.Sprintf("Could not locate %q in %s", selected.Name, recipe.RecipesDir())}
+				return tui.FlashMsg{Text: safe(fmt.Sprintf("Could not locate %q in %s", selected.Name, recipe.RecipesDir())), Severity: component.Warn}
 			}
 		}
 		return s, execEditor(path)
 	}
 	// Builtin: queue a save-as-copy confirmation. The deferred action
 	// runs MarshalYAML → write → edit when the operator presses 'y'.
-	s.confirmPrompt = fmt.Sprintf("Save %q as user copy before editing? [y/N]", selected.Name)
+	s.confirmPrompt = fmt.Sprintf("Save %q as user copy before editing? [y/N]", safe(selected.Name))
 	s.confirmAction = func() (tea.Model, tea.Cmd) {
 		path, err := saveBuiltinAsUserCopy(selected)
 		if err != nil {
 			return s, func() tea.Msg {
-				return tui.FlashMsg{Text: fmt.Sprintf("Could not save user copy: %v", err)}
+				return tui.FlashMsg{Text: safe(fmt.Sprintf("Could not save user copy: %v", err)), Severity: component.Warn}
 			}
 		}
 		return s, execEditor(path)
@@ -316,120 +277,28 @@ func (s *RecipeListScreen) editSelected() (tea.Model, tea.Cmd) {
 	return s, nil
 }
 
-// openSelected pushes the param-form screen for the currently selected recipe.
-func (s *RecipeListScreen) openSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
-		return s, nil
-	}
-	selected := s.filtered[s.cursor]
+// open pushes the param-form screen for the chosen recipe.
+func (s *RecipeListScreen) open(selected *recipe.Recipe) (tea.Model, tea.Cmd) {
 	return s, func() tea.Msg {
 		return tui.PushScreenMsg{Screen: NewRecipeParamFormScreen(selected)}
 	}
 }
 
 func (s *RecipeListScreen) View() string {
-	var sb strings.Builder
-	sb.WriteString(style.Title.Render("Recipes"))
-	sb.WriteString("\n")
-
-	if s.err != "" {
-		sb.WriteString(style.Error.Render("Error: " + s.err))
-		sb.WriteString("\n")
-		return sb.String()
+	if s.width <= 0 || s.height <= 0 {
+		// Unsized (tests, first frame): give the list a conservative size.
+		s.pl.Width, s.pl.Height = 100, defaultWindowBudget
+	} else {
+		s.size()
 	}
-
-	if s.confirmPrompt != "" {
-		sb.WriteString(style.FilterInput.Render(s.confirmPrompt))
-		sb.WriteString("\n")
-	} else if s.filtering {
-		s.filter.Width = s.width - 4
-		sb.WriteString(style.FilterInput.Render(s.filter.View()))
-		sb.WriteString("\n")
+	view := s.pl.View()
+	if s.confirmPrompt == "" {
+		return view
 	}
-
-	if !s.loaded {
-		sb.WriteString(style.DimRow.Render("Loading..."))
-		return sb.String()
+	// The prompt replaces the first line so the list below keeps its size.
+	prompt := style.SectionHeader.Render(t53Truncate(safe(s.confirmPrompt), s.width))
+	if i := strings.Index(view, "\n"); i >= 0 {
+		return prompt + view[i:]
 	}
-
-	if len(s.filtered) == 0 {
-		if s.filter.Value() != "" {
-			sb.WriteString(style.DimRow.Render("  No matching recipes"))
-		} else {
-			sb.WriteString(style.DimRow.Render("  No recipes available. Create user recipes in ~/.config/jc/recipes/"))
-		}
-		return sb.String()
-	}
-
-	// Determine how many rows we can show.
-	maxRows := s.height - 6
-	if maxRows < 3 {
-		maxRows = 3
-	}
-	// Scroll window so cursor stays visible.
-	offset := 0
-	if s.cursor >= maxRows {
-		offset = s.cursor - maxRows + 1
-	}
-	end := offset + maxRows
-	if end > len(s.filtered) {
-		end = len(s.filtered)
-	}
-
-	for i := offset; i < end; i++ {
-		r := s.filtered[i]
-		sb.WriteString(s.renderRow(r, i == s.cursor))
-		sb.WriteString("\n")
-	}
-
-	if end < len(s.filtered) {
-		sb.WriteString(style.DimRow.Render(fmt.Sprintf("  … %d more", len(s.filtered)-end)))
-		sb.WriteString("\n")
-	}
-
-	return sb.String()
+	return prompt
 }
-
-// renderRow renders one recipe row: name (selected highlight), a compact
-// metadata strip, and a truncated description on the next line.
-func (s *RecipeListScreen) renderRow(r *recipe.Recipe, selected bool) string {
-	source := "builtin"
-	if s.userRecipes[r.Name] {
-		source = "user"
-	}
-	paramCount := len(r.Parameters)
-	stepCount := len(r.Steps)
-
-	prefix := "  "
-	nameStyle := style.ResourceName
-	if selected {
-		prefix = "> "
-		nameStyle = style.SelectedRow
-	}
-
-	tagsStr := ""
-	if len(r.Tags) > 0 {
-		tagsStr = "  [" + strings.Join(r.Tags, ",") + "]"
-	}
-
-	head := nameStyle.Render(fmt.Sprintf("%s%s", prefix, r.Name)) +
-		style.ResourceVerbs.Render(fmt.Sprintf("  (%s, %d params, %d steps)%s", source, paramCount, stepCount, tagsStr))
-
-	desc := ""
-	if r.Description != "" {
-		maxLen := s.width - 4
-		if maxLen < 20 {
-			maxLen = 20
-		}
-		d := r.Description
-		if len(d) > maxLen {
-			d = d[:maxLen-1] + "~"
-		}
-		desc = "\n    " + style.DimRow.Render(d)
-	}
-	return head + desc
-}
-
-// StandardKeys and HelpKeys put the recipe list's keys in the footer.
-func (*RecipeListScreen) StandardKeys() string { return "/:filter  r:reload" }
-func (*RecipeListScreen) HelpKeys() string     { return "n:new  e:edit" }

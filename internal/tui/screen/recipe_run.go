@@ -2,10 +2,13 @@ package screen
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,16 +16,18 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// RecipeDispatcher is the command dispatcher used to execute recipe steps.
-// Assembly code in cmd/tui.go sets this before launching the TUI, to avoid
-// a cmd ↔ tui import cycle. If nil when a recipe is run, the screen
-// surfaces a configuration error instead of crashing.
+// RecipeDispatcher is the one-phase command dispatcher kept for compatibility.
+// Prefer RecipeStepRunner (t53_common.go), which cmd installs: it is isolated,
+// pinned to the session and cancellable. If both are nil when a recipe is run,
+// the screen surfaces a configuration error instead of crashing.
 var RecipeDispatcher recipe.CommandDispatcher
 
 // Progress line format emitted by recipe.Execute() (see internal/recipe/recipe.go).
@@ -33,16 +38,16 @@ var RecipeDispatcher recipe.CommandDispatcher
 //	[3/3] verify-user... skipped
 var progressLineRe = regexp.MustCompile(`^\[(\d+)/(\d+)\]\s+(.+?)\.\.\.\s+(done|failed|skipped)$`)
 
+// maxRecipeOutputLines caps the captured output shown per step.
+const maxRecipeOutputLines = 500
+
 // recipeStepState tracks the runtime status of a single step on the run screen.
 type recipeStepState struct {
 	name   string
 	status string // "pending" | "running" | "done" | "failed" | "skipped"
 }
 
-// recipeStartMsg is emitted just before dispatcher invocation for a step, so
-// the UI can flip pending → running before the step completes.
-// The engine doesn't emit this directly; we synthesize it by tracking which
-// step should be running next based on prior completions.
+// recipeStartMsg flips a step from pending to running.
 type recipeStartMsg struct{ stepIdx int }
 
 // recipeDoneMsg is emitted when Execute returns.
@@ -54,48 +59,55 @@ type recipeDoneMsg struct {
 // recipeLineMsg is emitted by the pipe-draining Cmd with one raw progress line.
 type recipeLineMsg struct{ line string }
 
-// RecipeRunScreen shows live step-by-step execution of a recipe.
+// RecipeRunScreen reviews, confirms and then shows live step-by-step execution
+// of a recipe. Review lists the resolved steps with their class and the
+// redacted variables; nothing runs until an explicit confirm.
 type RecipeRunScreen struct {
 	recipe   *recipe.Recipe
 	params   map[string]string
 	planMode bool
 
-	steps    []recipeStepState
-	spinner  spinner.Model
-	done     bool
-	result   *recipe.ExecutionResult
-	err      string
-	planText string
+	steps   []recipeStepState
+	spinner spinner.Model
+	done    bool
+	result  *recipe.ExecutionResult
+	err     string
 
 	// Plumbing for async execution.
-	scope       tui.FrameScope
-	pipeR       *io.PipeReader
-	pipeW       *io.PipeWriter
-	pipeReader  *bufio.Reader // created once when the pipe is; prevents buffered-data loss across reads
+	scope      tui.FrameScope
+	pipeR      *io.PipeReader
+	pipeW      *io.PipeWriter
+	pipeReader *bufio.Reader // created once when the pipe is; prevents buffered-data loss across reads
+	// mu orders "start a step" against Dispose and stop: a step is started with
+	// mu held, so after either returns no further step can start.
 	mu          sync.Mutex
 	disposed    atomic.Bool
+	stopped     bool
+	ctx         context.Context
+	cancelCtx   context.CancelFunc
 	cancel      chan struct{} // closed by Dispose
-	beforeStart func()        // test seam: runs in the step goroutine before the start check
+	beforeStart func()        // test seam: widens the window of an adapted (one-phase) dispatcher
 	session     *session.Session
 	action      session.Action
 	plans       []recipe.StepPlan
 	specs       []recipeStepSpec
-	readOnly    bool // every step is read-only under the session: no write gate
+	vars        []string // redacted "name = value" lines
+	readOnly    bool     // every step is read-only under the session: no write gate
 	started     bool
 
-	width  int
-	height int
+	confirm    *component.Confirm
+	authorized *session.Action
+	confirmed  bool
 
-	// scrollOffset controls the first visible line of the scrollable body.
-	// Updated on j/k/up/down/page keys; clamped in clampScroll.
-	scrollOffset int
+	width, height int
+	pg            t53Pager
 }
 
 // NewRecipeRunScreen creates the run screen. When planMode is true, the screen
 // renders the plan preview and does not execute.
 func NewRecipeRunScreen(r *recipe.Recipe, params map[string]string, planMode bool) *RecipeRunScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
 
 	s := &RecipeRunScreen{
@@ -105,6 +117,8 @@ func NewRecipeRunScreen(r *recipe.Recipe, params map[string]string, planMode boo
 		spinner:  sp,
 		cancel:   make(chan struct{}),
 	}
+	s.ctx, s.cancelCtx = context.WithCancel(context.Background())
+	s.pg.src = s.bodyLines
 	s.steps = make([]recipeStepState, len(r.Steps))
 	for i, st := range r.Steps {
 		s.steps[i] = recipeStepState{name: st.Name, status: "pending"}
@@ -114,21 +128,37 @@ func NewRecipeRunScreen(r *recipe.Recipe, params map[string]string, planMode boo
 
 func (s *RecipeRunScreen) Title() string {
 	if s.planMode {
-		return "Plan: " + s.recipe.Name
+		return "Plan: " + safe(s.recipe.Name)
 	}
-	return "Run: " + s.recipe.Name
+	return "Run: " + safe(s.recipe.Name)
 }
 
 func (s *RecipeRunScreen) Mount(scope tui.FrameScope) { s.scope = scope }
 
 func (s *RecipeRunScreen) SetSession(sess *session.Session) { s.session = sess }
 
+// Busy is true while steps are executing, so the shell refuses to quit or leave.
+func (s *RecipeRunScreen) Busy() bool { return s.started && !s.done }
+
+// SafeToLeave: leaving a run of read-only steps only drops its result.
+func (s *RecipeRunScreen) SafeToLeave() bool { return s.readOnly }
+
+// Confirming reports the run confirmation, which owns the next key.
+func (s *RecipeRunScreen) Confirming() bool { return s.confirm != nil && s.confirm.Confirming() }
+
+// Dispose cancels the run: after it returns no further step starts. A step
+// already started is not recalled; the write lease is held until it ends.
 func (s *RecipeRunScreen) Dispose() {
 	s.mu.Lock()
 	if !s.disposed.Swap(true) {
 		close(s.cancel)
 	}
+	s.cancelCtx()
 	s.mu.Unlock()
+	if s.confirm != nil {
+		s.confirm.Invalidate()
+		s.confirm = nil
+	}
 	if s.pipeR != nil {
 		_ = s.pipeR.Close()
 	}
@@ -137,29 +167,43 @@ func (s *RecipeRunScreen) Dispose() {
 	}
 }
 
-func (s *RecipeRunScreen) Init() tea.Cmd {
+// prepare resolves the recipe into confirmed step specs and the exact payload
+// the authorization binds. Init and the pre-run revalidation share it.
+func (s *RecipeRunScreen) prepare() ([]recipeStepSpec, []recipe.StepPlan, []byte, error) {
+	if err := s.recipe.Validate(); err != nil {
+		return nil, nil, nil, err
+	}
 	plans, err := s.recipe.Plan(s.params)
 	if err != nil {
-		s.err = err.Error()
-		s.done = true
-		return nil
+		return nil, nil, nil, err
 	}
 	// Captured values are unknown now; confine them to slots the plan shows.
 	specs, plans, err := buildRecipeSpecs(s.recipe, s.params, plans)
 	if err != nil {
-		s.err = err.Error()
-		s.done = true
+		return nil, nil, nil, err
+	}
+	payload, err := json.Marshal(plans)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("could not prepare recipe plan")
+	}
+	return specs, plans, payload, nil
+}
+
+func (s *RecipeRunScreen) fail(format string, a ...any) {
+	s.err = fmt.Sprintf(format, a...)
+	s.done = true
+}
+
+func (s *RecipeRunScreen) Init() tea.Cmd {
+	specs, plans, payload, err := s.prepare()
+	if err != nil {
+		s.fail("%s", err.Error())
 		return nil
 	}
 	s.plans, s.specs = plans, specs
-	payload, err := json.Marshal(plans)
-	if err != nil {
-		s.err = "could not prepare recipe plan"
-		s.done = true
-		return nil
-	}
 	s.action = session.NewAction([]string{"jc", "recipe", "run"}, []string{s.recipe.Name}, payload)
-	s.planText = planStepLines(specs)
+	classifyRecipeSteps(s.session, s.specs)
+	s.vars = s.redactedVars()
 	if s.planMode {
 		s.done = true
 		return nil
@@ -169,62 +213,161 @@ func (s *RecipeRunScreen) Init() tea.Cmd {
 	if s.session != nil {
 		readOnly, err := checkRecipePolicy(s.session, specs)
 		if err != nil {
-			s.err = fmt.Sprintf("Recipe blocked: %v", err)
-			s.done = true
+			s.fail("Recipe blocked: %v", err)
 			return nil
 		}
 		s.readOnly = readOnly
 	}
 	if !s.readOnly {
 		if err := writeGuard(s.session, s.action); err != nil {
-			s.err = fmt.Sprintf("Recipe blocked: %v", err)
-			s.done = true
+			s.fail("Recipe blocked: %v", err)
 		}
 	}
 	return nil
 }
 
-func (s *RecipeRunScreen) start() tea.Cmd {
-	if s.started || s.done || s.planMode {
+// redactedVars lists the resolved parameters. A variable whose value a step
+// redacts (a password flag) is marked sensitive explicitly; the plan redactor's
+// name heuristics are only a backstop.
+func (s *RecipeRunScreen) redactedVars() []string {
+	resolved, err := s.recipe.ResolveParams(s.params)
+	if err != nil || len(resolved) == 0 {
 		return nil
 	}
-	var err error
-	if !s.readOnly {
-		var auth *session.Authorization
-		if auth, err = s.session.Authorize(s.action); err == nil {
-			err = auth.Consume(s.session, s.action)
+	var sensitive []string
+	for name, v := range resolved {
+		if v == "" {
+			continue
+		}
+		for _, sp := range s.specs {
+			if strings.Contains(strings.Join(sp.toks, " "), v) && !strings.Contains(redactedCommand(sp.toks), v) {
+				sensitive = append(sensitive, "vars."+name)
+				break
+			}
 		}
 	}
-	if err != nil {
-		s.err = fmt.Sprintf("Recipe blocked: %v", err)
-		s.done = true
+	payload, _ := json.Marshal(map[string]any{"vars": resolved})
+	red, _ := session.RedactPlan(payload, sensitive...).(map[string]any)
+	vars, _ := red["vars"].(map[string]any)
+	names := make([]string, 0, len(vars))
+	for n := range vars {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		out = append(out, fmt.Sprintf("%s = %v", safe(n), safe(fmt.Sprint(vars[n]))))
+	}
+	return out
+}
+
+// openConfirm asks for the explicit confirmation. Only lowercase y confirms.
+func (s *RecipeRunScreen) openConfirm() tea.Cmd {
+	if s.started || s.done || s.planMode || s.confirm != nil || s.disposed.Load() {
 		return nil
+	}
+	if s.readOnly {
+		n := 0
+		for _, sp := range s.specs {
+			if sp.run {
+				n++
+			}
+		}
+		s.confirm = component.NewSimpleConfirm(fmt.Sprintf("Run %d read-only step(s) of recipe %s?", n, safe(s.recipe.Name)), func() { s.confirmed = true })
+	} else {
+		plan := session.NewPlan(s.session, s.action, nil, s.recipe.Name)
+		var shown []string
+		for i, sp := range s.specs {
+			if sp.run {
+				shown = append(shown, fmt.Sprintf("step %d: %s [%s]", i+1, safe(sp.name), t53Class(sp.class)))
+			}
+		}
+		plan.AlsoShow(shown...)
+		s.confirm = component.NewConfirm(s.session, plan, func(a session.Action) { s.authorized = &a })
+	}
+	s.confirm.SetSize(s.width, s.height)
+	return nil
+}
+
+func (s *RecipeRunScreen) confirmKey(m tea.KeyMsg) tea.Cmd {
+	c := s.confirm
+	if c == nil {
+		return nil
+	}
+	c.Update(m)
+	switch {
+	case s.authorized != nil:
+		a := *s.authorized
+		s.authorized, s.confirm = nil, nil
+		return s.begin(a)
+	case s.confirmed:
+		s.confirmed, s.confirm = false, nil
+		return s.begin(s.action)
+	case !c.Confirming():
+		s.confirm = nil
+	}
+	return nil
+}
+
+// stepStarter is the starter for this run: the isolated runner when cmd
+// installed one, else the compatibility dispatcher.
+func (s *RecipeRunScreen) stepStarter() RecipeStepStarter {
+	if RecipeStepRunner != nil {
+		return RecipeStepRunner
+	}
+	if RecipeDispatcher != nil {
+		return s.adapt(RecipeDispatcher)
+	}
+	return nil
+}
+
+func (s *RecipeRunScreen) adapt(d func([]string) (string, error)) RecipeStepStarter {
+	return adaptDispatcher(d, s.beforeStart)
+}
+
+// begin starts the run. It is reachable only from a confirmed plan, and it
+// re-checks everything a confirm cannot: the screen is live, the authorized
+// payload is the reviewed one, and the recipe still resolves to it.
+func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
+	if s.started || s.done || s.planMode || s.disposed.Load() {
+		return nil
+	}
+	if !bytes.Equal(a.Plan, s.action.Plan) {
+		s.fail("Recipe blocked: the confirmed plan is not the reviewed plan")
+		return nil
+	}
+	if _, _, payload, err := s.prepare(); err != nil || !bytes.Equal(payload, s.action.Plan) {
+		s.fail("Recipe blocked: the recipe changed after review; open it again")
+		return nil
+	}
+	start := s.stepStarter()
+	if start == nil {
+		s.fail("recipe dispatcher not configured (internal error)")
+		return nil
+	}
+	release := func() {}
+	if !s.readOnly {
+		r, err := acquireRecipeLease(s.recipe.Name)
+		if err != nil {
+			s.fail("Recipe blocked: %v", err)
+			return nil
+		}
+		release = r
 	}
 	s.started = true
-	if RecipeDispatcher == nil {
-		s.err = "recipe dispatcher not configured (internal error)"
-		s.done = true
-		return nil
-	}
-
-	// Set up async execution. The goroutine writes progress to pipeW;
-	// tea.Cmd drains pipeR one line at a time and emits recipeLineMsg.
-	// Note: recipe.Execute takes no context today, so esc can leave the
-	// screen but the in-flight step will finish before the goroutine exits.
-	// Wiring context.Context into Execute is tracked as a follow-up.
 	s.pipeR, s.pipeW = io.Pipe()
 	// One bufio.Reader for the lifetime of the pipe so buffered data
 	// (anything read past the \n) isn't discarded between Cmd invocations.
 	s.pipeReader = bufio.NewReader(s.pipeR)
 
-	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.guardDispatcher(RecipeDispatcher), s.pipeW, s.scope
+	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.stepDispatcher(start), s.pipeW, s.scope
 	go func() {
+		defer release() // the lease ends with the executor, not with the screen
 		result, err := r.Execute(dispatcher, params, pipeW)
 		_ = pipeW.Close()
 		teaProgramSend(scope.Wrap(recipeDoneMsg{result: result, err: err}))
 	}()
 
-	// Mark step 0 as running immediately.
 	return tea.Batch(
 		s.spinner.Tick,
 		func() tea.Msg { return recipeStartMsg{stepIdx: 0} },
@@ -232,10 +375,17 @@ func (s *RecipeRunScreen) start() tea.Cmd {
 	)
 }
 
-// guardDispatcher enforces the confirmed plan and session policy per step and
-// stops later steps once the screen is disposed. Dispose never waits for an
-// in-flight step: its result is dropped and the executor sees a cancellation.
+// guardDispatcher adapts a one-phase dispatcher; kept for tests and callers
+// that predate RecipeStepStarter.
 func (s *RecipeRunScreen) guardDispatcher(dispatch recipe.CommandDispatcher) recipe.CommandDispatcher {
+	return s.stepDispatcher(s.adapt(dispatch))
+}
+
+// stepDispatcher enforces the confirmed plan and session policy per step and
+// stops later steps once the run is stopped or its screen disposed. A step is
+// started with s.mu held, the same lock Dispose takes, so there is no window
+// between "not cancelled" and "started".
+func (s *RecipeRunScreen) stepDispatcher(start RecipeStepStarter) recipe.CommandDispatcher {
 	var cursorMu sync.Mutex
 	next := 0 // index of the next step the plan says will run
 	return func(args []string) (string, error) {
@@ -261,41 +411,30 @@ func (s *RecipeRunScreen) guardDispatcher(dispatch recipe.CommandDispatcher) rec
 		if spec.path != "" && path != spec.path {
 			return "", fmt.Errorf("recipe step does not match the confirmed plan")
 		}
-		type result struct {
-			out string
-			err error
-		}
-		ch := make(chan result, 1) // buffered: a dropped result must not leak the goroutine
-		// mu only orders "start" against Dispose; it is never held while a step runs.
 		s.mu.Lock()
-		if s.disposed.Load() {
+		if s.disposed.Load() || s.stopped {
 			s.mu.Unlock()
-			return "", fmt.Errorf("recipe cancelled")
+			return "", errRecipeCancelled
 		}
-		go func() {
-			if s.beforeStart != nil {
-				s.beforeStart()
-			}
-			// Re-check: the goroutine may be scheduled after Dispose returned. A step
-			// is "started" only once it passes this check; a Dispose that lands in the
-			// instant between the check and the call cannot recall the call.
-			select {
-			case <-s.cancel:
-				ch <- result{err: fmt.Errorf("recipe cancelled")}
-				return
-			default:
-			}
-			out, err := dispatch(args)
-			ch <- result{out, err}
-		}()
+		wait, err := start(s.ctx, args)
 		s.mu.Unlock()
-		select {
-		case r := <-ch:
-			return r.out, r.err
-		case <-s.cancelled():
-			return "", fmt.Errorf("recipe cancelled")
+		if err != nil {
+			return "", err
 		}
+		return wait()
 	}
+}
+
+// stop ends the run after the step in flight: no later step starts.
+func (s *RecipeRunScreen) stop() tea.Cmd {
+	if !s.Busy() {
+		return nil
+	}
+	s.mu.Lock()
+	s.stopped = true
+	s.cancelCtx()
+	s.mu.Unlock()
+	return flashCmd("Stopping after the current step", component.Info)
 }
 
 // cancelled is closed by Dispose.
@@ -318,49 +457,60 @@ func (s *RecipeRunScreen) readNextLine() tea.Cmd {
 	}
 }
 
+func (s *RecipeRunScreen) Bindings() []binding.Binding {
+	back := func() tea.Cmd { return popCmd() }
+	switch {
+	case s.confirm != nil && s.confirm.Confirming():
+		cancel := func() tea.Cmd { return s.confirmKey(tea.KeyMsg{Type: tea.KeyEsc}) }
+		if s.confirm.Phase() == component.PhaseTyping {
+			// Printable keys are the typed phrase; only esc is a binding.
+			return []binding.Binding{adv(groupAct, 90, "esc", "cancel", []string{"esc"}, cancel, nil)}
+		}
+		return []binding.Binding{
+			adv(groupAct, 100, "y", "confirm run", []string{"y"}, func() tea.Cmd { return s.confirmKey(keyRune('y')) }, nil),
+			adv(groupAct, 90, "n/esc", "cancel", []string{"n", "esc"}, cancel, nil),
+		}
+	case s.Busy():
+		bs := []binding.Binding{adv(groupAct, 100, "x", "stop after this step", []string{"x"}, s.stop, nil)}
+		if s.readOnly {
+			bs = append(bs, adv(groupNav, 50, "esc", "back", []string{"esc"}, back, nil))
+		} else {
+			bs = append(bs, hid(teach("Run in progress: x stops after the current step"), nil, "esc"))
+		}
+		return append(bs, s.pg.bindings()...)
+	case s.done:
+		return append([]binding.Binding{
+			adv(groupNav, 70, "enter", "back", []string{"enter"}, back, nil),
+			adv(groupNav, 50, "esc", "back", []string{"esc"}, back, nil),
+		}, s.pg.bindings()...)
+	}
+	return append([]binding.Binding{
+		adv(groupAct, 100, "enter", "review and confirm", []string{"enter"}, s.openConfirm, nil),
+		adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil),
+	}, s.pg.bindings()...)
+}
+
 func (s *RecipeRunScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = msg.Width
-		s.height = msg.Height
+		s.width, s.height = msg.Width, msg.Height
+		s.pg.resize(msg.Width, msg.Height)
+		if s.confirm != nil {
+			s.confirm.SetSize(msg.Width, msg.Height)
+		}
 		return s, nil
 
 	case tea.KeyMsg:
-		switch msg.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "enter":
-			if !s.started && !s.done && !s.planMode {
-				return s, s.start()
+		if s.confirm != nil && s.confirm.Confirming() {
+			if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(msg); ok {
+				return s, cmd
 			}
-			if s.done {
-				return s, func() tea.Msg { return tui.PopScreenMsg{} }
-			}
-		case "j", "down":
-			s.scrollOffset++
-			return s, nil
-		case "k", "up":
-			s.scrollOffset--
-			if s.scrollOffset < 0 {
-				s.scrollOffset = 0
-			}
-			return s, nil
-		case "g":
-			s.scrollOffset = 0
-			return s, nil
-		case "G":
-			s.scrollOffset = 1 << 30 // clamped in View
-			return s, nil
-		case "pgdown", " ":
-			s.scrollOffset += s.viewportHeight()
-			return s, nil
-		case "pgup":
-			s.scrollOffset -= s.viewportHeight()
-			if s.scrollOffset < 0 {
-				s.scrollOffset = 0
-			}
-			return s, nil
+			return s, s.confirmKey(msg)
 		}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(msg); ok {
+			return s, cmd
+		}
+		return s, nil
 
 	case recipeLineMsg:
 		s.applyProgressLine(msg.line)
@@ -433,155 +583,117 @@ func RegisterTeaProgram(p interface{ Send(tea.Msg) }) {
 	teaProgramSend = p.Send
 }
 
-// viewportHeight returns how many lines are available for the scrollable
-// body (everything except the fixed title and footer rows).
-func (s *RecipeRunScreen) viewportHeight() int {
-	// Title + blank + footer = 3 lines; plus 1 for scroll indicator when needed.
-	reserved := 4
-	h := s.height - reserved
-	if h < 5 {
-		h = 5
+func (s *RecipeRunScreen) classText(sp recipeStepSpec) string {
+	c := "[" + t53Class(sp.class) + "]"
+	if sp.class == "destructive" {
+		return style.Error.Render(c)
 	}
-	return h
+	return style.DimRow.Render(c)
 }
 
-// buildBodyLines assembles the scrollable body: per-step status, step output,
-// final error/summary message. Returns a slice of already-styled lines.
-func (s *RecipeRunScreen) buildBodyLines() []string {
-	if s.planMode || (!s.started && !s.done) {
-		out := []string{}
-		if s.err != "" {
-			out = append(out, style.Error.Render("  "+s.err))
-		} else {
-			for _, line := range strings.Split(strings.TrimRight(s.planText, "\n"), "\n") {
-				out = append(out, line)
-			}
-		}
-		return out
+// reviewLines is the pre-run body: summary, the resolved steps with their
+// class and redacted command, the variables, and any capture warning.
+func (s *RecipeRunScreen) reviewLines() []string {
+	var out []string
+	if s.err != "" {
+		out = append(out, t53Lines("", s.err)...)
+		out[0] = style.Error.Render(out[0])
+		out = append(out, "")
 	}
-
-	// Build a quick lookup from step name → captured output, available only
-	// after the recipe finishes (recipeDoneMsg populates s.result).
-	outputs := map[string]string{}
-	if s.result != nil {
-		for _, sr := range s.result.Steps {
-			outputs[sr.Name] = sr.Output
+	head := fmt.Sprintf("%s: %s", map[bool]string{true: "Plan", false: "Run"}[s.planMode], safe(s.recipe.Name))
+	if s.session != nil && s.session.Profile() != "" {
+		head += "   profile " + safe(s.session.Profile())
+	}
+	out = append(out, style.SectionHeader.Render(head))
+	if d := strings.TrimSpace(s.recipe.Description); d != "" {
+		out = append(out, "  "+style.DimRow.Render(safe(d)))
+	}
+	if len(s.specs) > 0 {
+		out = append(out, "", style.SectionHeader.Render(fmt.Sprintf("Steps (%d)", len(s.specs))))
+	}
+	for i, sp := range s.specs {
+		out = append(out, fmt.Sprintf("  %d. %s  %s", i+1, safe(sp.name), s.classText(sp)))
+		out = append(out, "       "+safe(redactedCommand(sp.toks)))
+		if !sp.run {
+			out = append(out, "       "+style.DimRow.Render("skipped: when condition is false"))
 		}
 	}
+	if len(s.vars) > 0 {
+		out = append(out, "", style.SectionHeader.Render("Variables"))
+		for _, v := range s.vars {
+			out = append(out, "  "+v)
+		}
+	}
+	if warns := captureWarnings(s.specs); len(warns) > 0 {
+		out = append(out, "", style.Error.Render("Warning"))
+		for _, w := range warns {
+			out = append(out, "  "+safe(w))
+		}
+	}
+	if s.planMode {
+		out = append(out, "", style.DimRow.Render("Plan only: nothing runs."))
+	}
+	return out
+}
 
+// runLines is the live body: per-step status, step output, final message.
+func (s *RecipeRunScreen) runLines() []string {
 	var lines []string
-	for _, st := range s.steps {
-		icon := "○"
-		lineStyle := style.DimRow
+	for i, st := range s.steps {
+		marker, lineStyle := "[ ]", style.DimRow
 		switch st.status {
 		case "running":
-			icon = s.spinner.View()
-			lineStyle = style.ResourceName
+			marker, lineStyle = "["+s.spinner.View()+"]", style.ResourceName
 		case "done":
-			icon = "✓"
-			lineStyle = style.ResourceName
+			marker, lineStyle = "[ok]", style.ResourceName
 		case "skipped":
-			icon = "⊘"
-			lineStyle = style.DimRow
+			marker, lineStyle = "[-]", style.DimRow
 		case "failed":
-			icon = "✗"
-			lineStyle = style.Error
+			marker, lineStyle = "[x]", style.Error
 		}
-		lines = append(lines, lineStyle.Render(fmt.Sprintf("  %s %s", icon, st.name)))
-
-		// Show captured output below the step line once available. Keep the
-		// "skipped" case output-free (engine doesn't produce output for
-		// skipped steps, and showing empty whitespace is just noise).
-		if out, ok := outputs[st.name]; ok && st.status != "skipped" {
-			for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-				if line == "" {
-					lines = append(lines, "")
-					continue
-				}
-				lines = append(lines, "      "+line)
+		lines = append(lines, lineStyle.Render(fmt.Sprintf("  %s %s  (%s)", marker, safe(st.name), st.status)))
+		if s.result == nil || i >= len(s.result.Steps) || st.status == "skipped" {
+			continue
+		}
+		out := s.result.Steps[i].Output
+		if out == "" {
+			continue
+		}
+		outLines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+		for j, l := range outLines {
+			if j == maxRecipeOutputLines {
+				lines = append(lines, style.DimRow.Render(fmt.Sprintf("      ... %d more line(s)", len(outLines)-j)))
+				break
 			}
-			if st.status == "done" || st.status == "failed" {
-				lines = append(lines, "")
-			}
+			lines = append(lines, "      "+safe(l))
+		}
+		if st.status == "done" || st.status == "failed" {
+			lines = append(lines, "")
 		}
 	}
-
 	if s.err != "" {
 		lines = append(lines, "")
-		lines = append(lines, style.Error.Render("  "+s.err))
+		for _, l := range t53Lines("  ", s.err) {
+			lines = append(lines, style.Error.Render(l))
+		}
 	}
-
 	if s.done && s.result != nil && s.result.Message != "" {
 		lines = append(lines, "")
-		lines = append(lines, style.Category.Render("  "+s.result.Message))
+		lines = append(lines, style.Category.Render("  "+safe(s.result.Message)))
 	}
-
 	return lines
 }
 
-// clampScroll constrains scrollOffset to [0, max(0, totalLines - viewport)].
-func (s *RecipeRunScreen) clampScroll(totalLines int) {
-	max := totalLines - s.viewportHeight()
-	if max < 0 {
-		max = 0
+func (s *RecipeRunScreen) bodyLines() []string {
+	if s.started || s.result != nil {
+		return s.runLines()
 	}
-	if s.scrollOffset > max {
-		s.scrollOffset = max
-	}
-	if s.scrollOffset < 0 {
-		s.scrollOffset = 0
-	}
+	return s.reviewLines()
 }
 
 func (s *RecipeRunScreen) View() string {
-	var sb strings.Builder
-
-	// Title.
-	if s.planMode {
-		sb.WriteString(style.Title.Render("Plan: " + s.recipe.Name))
-	} else {
-		sb.WriteString(style.Title.Render("Run: " + s.recipe.Name))
+	if s.confirm != nil && s.confirm.Confirming() {
+		return s.confirm.View()
 	}
-	sb.WriteString("\n\n")
-
-	// Body (scrollable).
-	body := s.buildBodyLines()
-	s.clampScroll(len(body))
-
-	vh := s.viewportHeight()
-	start := s.scrollOffset
-	end := start + vh
-	if end > len(body) {
-		end = len(body)
-	}
-	for i := start; i < end; i++ {
-		sb.WriteString(body[i])
-		sb.WriteString("\n")
-	}
-	// Fill short bodies so footer doesn't jump.
-	for i := end - start; i < vh; i++ {
-		sb.WriteString("\n")
-	}
-
-	// Scroll indicator + keys footer.
-	scrollHint := ""
-	if len(body) > vh {
-		scrollHint = fmt.Sprintf("  [%d-%d of %d]  j/k: scroll  g/G: top/bottom", start+1, end, len(body))
-	}
-
-	var keys string
-	if s.done {
-		keys = "enter: back  esc: back"
-	} else if !s.started {
-		keys = "enter: confirm recipe  esc: cancel"
-	} else {
-		keys = "esc: cancel after current step"
-	}
-	if scrollHint != "" {
-		sb.WriteString(style.DimRow.Render(scrollHint))
-		sb.WriteString("\n")
-	}
-	sb.WriteString(style.DimRow.Render("  " + keys))
-
-	return sb.String()
+	return s.pg.view()
 }
