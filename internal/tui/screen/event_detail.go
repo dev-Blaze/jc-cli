@@ -1,11 +1,15 @@
 package screen
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/ask"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
@@ -52,6 +56,24 @@ type ExplainResultMsg struct {
 	Explanation string
 	Generation  int64
 	Err         error
+	// Setup marks an error from creating the AI client (not configured,
+	// disabled, no key) as opposed to one from the request itself.
+	Setup bool
+}
+
+// explainErrText types an explanation failure so the screen says what kind of
+// failure it was, then keeps the original message. Sanitized by the caller.
+func explainErrText(err error, setup bool) string {
+	var ne net.Error
+	switch {
+	case setup:
+		return "AI explain is not available: " + err.Error()
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
+		return "AI request timed out: " + err.Error()
+	case errors.Is(err, context.Canceled):
+		return "AI request cancelled: " + err.Error()
+	}
+	return "AI request failed: " + err.Error()
 }
 
 // EventDetailScreen shows all fields of a single insights event.
@@ -64,6 +86,7 @@ type EventDetailScreen struct {
 	height   int
 
 	exporting bool
+	now       func() time.Time // the age of the event is measured against it
 
 	// AI explanation state.
 	explaining  bool
@@ -81,6 +104,7 @@ func NewEventDetailScreen(data json.RawMessage) *EventDetailScreen {
 	return &EventDetailScreen{
 		data:    data,
 		spinner: s,
+		now:     time.Now,
 	}
 }
 
@@ -95,14 +119,12 @@ func (e *EventDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		e.width = msg.Width
 		e.height = msg.Height
-		headerHeight := 3
 		if !e.ready {
-			e.viewport = viewport.New(msg.Width, msg.Height-headerHeight-2)
+			e.viewport = viewport.New(msg.Width, e.bodyHeight())
 			e.ready = true
-		} else {
-			e.viewport.Width = msg.Width
-			e.viewport.Height = msg.Height - headerHeight - 2
 		}
+		e.viewport.Width = msg.Width
+		e.viewport.Height = e.bodyHeight()
 		e.viewport.SetContent(e.renderContent())
 		return e, nil
 
@@ -112,7 +134,7 @@ func (e *EventDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		e.explaining = false
 		if msg.Err != nil {
-			e.explainErr = safe(msg.Err.Error())
+			e.explainErr = safe(explainErrText(msg.Err, msg.Setup))
 		} else {
 			e.explanation = sanitizeLines(msg.Explanation)
 		}
@@ -166,6 +188,11 @@ func (e *EventDetailScreen) Busy() bool { return e.explaining }
 // SafeToLeave: the explanation only reads; leaving drops its result.
 func (e *EventDetailScreen) SafeToLeave() bool { return true }
 
+// scrollable is true when the fields do not fit the viewport.
+func (e *EventDetailScreen) scrollable() bool {
+	return e.ready && (!e.viewport.AtTop() || !e.viewport.AtBottom())
+}
+
 // Confirming reports the export format prompt, which owns the next key.
 func (e *EventDetailScreen) Confirming() bool { return e.exporting }
 
@@ -181,6 +208,8 @@ func (e *EventDetailScreen) Bindings() []binding.Binding {
 	}
 	return []binding.Binding{
 		hid(popCmd, nil, "esc"),
+		adv(groupNav, 80, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { e.viewport.LineDown(1); return nil }, e.scrollable),
+		hid(func() tea.Cmd { e.viewport.LineUp(1); return nil }, e.scrollable, "k", "up"),
 		adv(groupAct, 70, "x", "explain", []string{"x"}, e.triggerExplain, func() bool { return !e.explaining }),
 		adv(groupAct, 60, "y", "copy JSON", []string{"y"}, func() tea.Cmd { f := e.copyJSON(); return func() tea.Msg { return f } }, nil),
 		hid(func() tea.Cmd { return aliasFlash(e.copyJSON(), "Copy JSON moved to y") }, nil, "c"),
@@ -204,7 +233,7 @@ func (e *EventDetailScreen) triggerExplain() tea.Cmd {
 	return tea.Batch(e.spinner.Tick, func() tea.Msg {
 		client, err := newAskClientFunc()
 		if err != nil {
-			return ExplainResultMsg{Generation: gen, Err: err}
+			return ExplainResultMsg{Generation: gen, Err: err, Setup: true}
 		}
 
 		prompt := fmt.Sprintf(
@@ -324,10 +353,30 @@ func (e *EventDetailScreen) renderFields() string {
 	return sb.String()
 }
 
-func (e *EventDetailScreen) View() string {
-	var sb strings.Builder
+// bodyHeight is what the viewport may use: the body minus the title line and,
+// while the export prompt is open, its line.
+func (e *EventDetailScreen) bodyHeight() int {
+	h := e.height - 1
+	if e.exporting {
+		h--
+	}
+	return max(1, h)
+}
 
-	// Title header.
+// age is how old the event is, or "" when its timestamp is missing or unreadable.
+func (e *EventDetailScreen) age() string {
+	t, ok := insightsEventTime(e.data)
+	if !ok {
+		return ""
+	}
+	d := e.now().Sub(t)
+	if d < -time.Minute {
+		return "in the future"
+	}
+	return ago(max(d, 0))
+}
+
+func (e *EventDetailScreen) title() string {
 	eventType := safe(component.ExtractName(e.data, "event_type"))
 	timestamp := safe(component.ExtractName(e.data, "timestamp"))
 	title := "Event Detail"
@@ -336,21 +385,34 @@ func (e *EventDetailScreen) View() string {
 	}
 	if timestamp != "" {
 		title += " / " + timestamp
+		if a := e.age(); a != "" {
+			title += " (" + a + ")"
+		}
 	}
-	sb.WriteString(style.Subtitle.Render(title))
-	sb.WriteString("\n\n")
+	return title
+}
 
+// View is bounded to the body it was sized for: title, scrolling fields and,
+// when open, the one-line export prompt.
+func (e *EventDetailScreen) View() string {
+	var out []string
+	title := e.title()
+	if e.width > 0 {
+		title = fit(title, e.width)
+	}
+	out = append(out, style.Subtitle.Render(title))
 	if e.ready {
-		sb.WriteString(e.viewport.View())
+		e.viewport.Height = e.bodyHeight()
+		out = append(out, e.viewport.View())
 	} else {
-		sb.WriteString(e.renderContent())
+		out = append(out, e.renderContent())
 	}
-
-	sb.WriteString("\n")
 	if e.exporting {
-		sb.WriteString(style.Help.Render("Export: [j]son clipboard  [J]son file  [esc] cancel"))
-		sb.WriteString("\n")
+		prompt := "Export: [j]son clipboard  [J]son file  [esc] cancel"
+		if e.width > 0 {
+			prompt = fit(prompt, e.width)
+		}
+		out = append(out, style.Help.Render(prompt))
 	}
-
-	return sb.String()
+	return strings.Join(out, "\n")
 }
