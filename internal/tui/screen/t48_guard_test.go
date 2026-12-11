@@ -21,7 +21,7 @@ func TestT48RunActionRefusesSwappedTarget(t *testing.T) {
 	const other = "bbb222bbb222bbb222bbb222"
 	for _, targets := range [][]string{{other}, {d.id, other}, nil} {
 		d.pending, d.actRunning = nil, false
-		d.runAction(act, "Lock account", "", session.NewAction([]string{"jc", "users", "lock"}, targets, []byte(`{}`)))
+		d.runAction(act, "Lock account", linkRef{}, session.NewAction([]string{"jc", "users", "lock"}, targets, []byte(`{}`)))
 		if d.actRunning || runs != 0 {
 			t.Fatalf("targets %v: action started (running=%v runs=%d)", targets, d.actRunning, runs)
 		}
@@ -31,7 +31,7 @@ func TestT48RunActionRefusesSwappedTarget(t *testing.T) {
 	}
 	// control: the shown object starts the action
 	d.pending, d.actRunning = nil, false
-	d.runAction(act, "Lock account", "", session.NewAction([]string{"jc", "users", "lock"}, []string{d.id}, []byte(`{}`)))
+	d.runAction(act, "Lock account", linkRef{}, session.NewAction([]string{"jc", "users", "lock"}, []string{d.id}, []byte(`{}`)))
 	if !d.actRunning {
 		t.Fatal("the matching target was refused")
 	}

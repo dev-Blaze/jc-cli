@@ -115,7 +115,7 @@ func TestT36DetailDeleteContract(t *testing.T) {
 		if detail.Confirming() || strings.Contains(d.View(), `Delete "user01"`) {
 			t.Fatalf("D on Associations opened a delete prompt:\n%s", d.View())
 		}
-		if !strings.Contains(d.View(), "Remove link is not available") {
+		if !strings.Contains(d.View(), "Group membership is not removed here") {
 			t.Fatalf("no explanation:\n%s", d.View())
 		}
 		d.Type("user01")

@@ -159,7 +159,7 @@ func (d *DetailScreen) fetchAssocIfNeeded() tea.Cmd {
 		d.assocTable.Cursor = 0
 		d.assocTable.Offset = 0
 		d.assocErr, d.assocErrV, d.assocLoading = "", nil, false
-		d.assocGen = fetch.NextGeneration() // a late reply for the previous target must not land here
+		d.assocGen = fetch.NextGeneration() // a late name reply for the previous target must not land here
 		cmd := d.resolveAssocNames()
 		d.namesPending = cmd != nil
 		d.enrichAssocRows()
@@ -167,47 +167,29 @@ func (d *DetailScreen) fetchAssocIfNeeded() tea.Cmd {
 	}
 	// Nothing for this target yet: do not show the previous target's rows.
 	d.assocTable.Rows = nil
-	return d.fetchAssoc()
+	if d.assocInflight[target] {
+		// A count for it is already being read: wait for that reply, do not start another.
+		d.assocLoading, d.assocErr, d.assocErrV = true, "", nil
+		d.assocGen = fetch.NextGeneration()
+		return d.spinner.Tick
+	}
+	return d.fetchAssoc(false)
 }
 
-func (d *DetailScreen) fetchAssoc() tea.Cmd {
+// fetchAssoc reads the shown target's links; refresh skips the session cache.
+func (d *DetailScreen) fetchAssoc(refresh bool) tea.Cmd {
 	if len(d.assocTargets) == 0 || d.entry.GraphSourceType == "" {
 		return nil
 	}
 	target := d.assocTargets[d.assocTargetIdx]
-	graphEP := tui.GraphEndpoint(d.entry.GraphSourceType)
-	if graphEP == "" {
+	d.assocGen = fetch.NextGeneration()
+	cmd := d.startTraversal(target, d.assocGen, refresh)
+	if cmd == nil {
 		return nil
 	}
 	d.assocLoading = true
 	d.assocErr, d.assocErrV = "", nil
-	d.assocGen = fetch.NextGeneration()
-	gen := d.assocGen
-
-	// Group members use dedicated membership endpoints, not graph associations.
-	memberTarget := tui.MembershipTarget(d.entry.GraphSourceType)
-	if memberTarget != "" && target == memberTarget {
-		memberEP := tui.MembershipEndpoint(d.entry.GraphSourceType)
-		return tea.Batch(
-			d.spinner.Tick,
-			d.fetcher.FetchMembership(d.entry.Key, memberEP, d.id, memberTarget, gen),
-		)
-	}
-
-	// Non-group resources use /memberof to discover parent groups (e.g. user→user_group).
-	// The V2 graph associations API does not support these target types.
-	memberOfTarget := tui.MemberOfTarget(d.entry.GraphSourceType)
-	if memberOfTarget != "" && target == memberOfTarget {
-		return tea.Batch(
-			d.spinner.Tick,
-			d.fetcher.FetchMemberOf(d.entry.Key, graphEP, d.id, target, gen),
-		)
-	}
-
-	return tea.Batch(
-		d.spinner.Tick,
-		d.fetcher.FetchAssociations(d.entry.Key, graphEP, d.id, target, gen),
-	)
+	return tea.Batch(append([]tea.Cmd{d.spinner.Tick, cmd}, d.prefetchCmds()...)...)
 }
 
 // targetLine is the target-type selector, windowed around the active type so
@@ -219,6 +201,8 @@ func (d *DetailScreen) targetLine(w int) string {
 		l := tui.AssocTargetLabel(t)
 		if rows, ok := d.assocData[t]; ok {
 			l += fmt.Sprintf(" (%d)", len(rows))
+		} else {
+			l += " (unknown)" // not read yet, or the read failed: never shown as 0
 		}
 		if i == d.assocTargetIdx {
 			l = "[" + l + "]"

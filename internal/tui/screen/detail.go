@@ -33,11 +33,12 @@ type DetailScreen struct {
 	name  string
 	data  json.RawMessage
 
-	viewport viewport.Model
-	spinner  spinner.Model
-	frame    int // spinner frame for the Loading component
-	fetcher  *fetch.Fetcher
-	now      func() time.Time // injected clock: relative times and ages
+	viewport   viewport.Model
+	spinner    spinner.Model
+	frame      int // spinner frame for the Loading component
+	fetcher    *fetch.Fetcher
+	fetcherSet bool
+	now        func() time.Time // injected clock: relative times and ages
 
 	generation  int64
 	loading     bool // first read in flight, nothing to show yet
@@ -88,6 +89,10 @@ type DetailScreen struct {
 	assocErrV      error
 	assocTable     component.Table
 	assocGen       int64
+	assocGens      map[string]int64  // newest traversal per target type; older replies are ignored
+	assocInflight  map[string]bool   // traversals started and not yet answered (capped)
+	assocFail      map[string]bool   // traversals that failed: count unknown, selecting retries
+	assocEpoch     int64             // linkEpoch(id) when the links held were read
 	assocNames     map[string]string // id → resolved name (shared across target types)
 	namesPending   bool              // a name lookup for the current rows is in flight
 }
@@ -107,6 +112,9 @@ var (
 
 func (d *DetailScreen) SetSession(s *session.Session) {
 	d.session = s
+	if s != nil && s.Fetcher() != nil && !d.fetcherSet {
+		d.fetcher = s.Fetcher() // the session's identity-keyed cache: shared with lists and other details
+	}
 	d.dropConfirm()
 	d.closeActions()
 }
@@ -133,6 +141,7 @@ func NewDetailScreen(entry tui.ResourceEntry, id, name string) *DetailScreen {
 		assocTargets: targets,
 		assocData:    make(map[string][]json.RawMessage),
 		assocNames:   make(map[string]string),
+		assocGens:    map[string]int64{}, assocInflight: map[string]bool{}, assocFail: map[string]bool{},
 	}
 	d.assocTable.Specs = d.assocSpecs()
 	return d
@@ -140,7 +149,7 @@ func NewDetailScreen(entry tui.ResourceEntry, id, name string) *DetailScreen {
 
 // SetFetcher allows injecting a custom fetcher (for tests).
 func (d *DetailScreen) SetFetcher(f *fetch.Fetcher) {
-	d.fetcher = f
+	d.fetcher, d.fetcherSet = f, true
 }
 
 // SetDirect marks a detail reached without its list beneath it (pins, pivots,
@@ -305,23 +314,7 @@ func (d *DetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return d, nil
 
 	case fetch.AssociationsResultMsg:
-		if msg.Generation != d.assocGen {
-			return d, nil
-		}
-		d.assocLoading = false
-		if msg.Err != nil {
-			d.assocErrV = msg.Err
-			d.assocErr = msg.Err.Error()
-			return d, nil
-		}
-		d.assocData[msg.TargetType] = msg.Data
-		d.assocTable.Rows = msg.Data
-		d.assocTable.Cursor = 0
-		d.assocTable.Offset = 0
-		cmd := d.resolveAssocNames()
-		d.namesPending = cmd != nil
-		d.enrichAssocRows()
-		return d, cmd
+		return d, d.assocReply(msg)
 
 	case fetch.AssocNamesResolvedMsg:
 		if msg.Generation != d.assocGen {
@@ -342,10 +335,11 @@ func (d *DetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case detailRefreshLinksMsg:
 		delete(d.assocData, msg.target)
-		if d.activeTab != 1 || len(d.assocTargets) == 0 || d.assocTargets[d.assocTargetIdx] != msg.target {
+		delete(d.assocFail, msg.target)
+		if d.activeTab != 1 || !d.assocCurrent(msg.target) {
 			return d, nil
 		}
-		return d, d.fetchAssoc()
+		return d, d.fetchAssoc(true)
 
 	case detailActionPreviewMsg:
 		if msg.gen != d.actGen {
@@ -612,7 +606,7 @@ func (d *DetailScreen) pin() tea.Cmd {
 func (d *DetailScreen) toggleTab() tea.Cmd {
 	d.activeTab = 1 - d.activeTab
 	if d.activeTab == 1 {
-		return d.fetchAssocIfNeeded()
+		return tea.Batch(d.fetchAssocIfNeeded(), d.prefetchAssoc())
 	}
 	return nil
 }
@@ -625,7 +619,7 @@ func (d *DetailScreen) toggleAll() tea.Cmd {
 
 func (d *DetailScreen) refresh() tea.Cmd {
 	if d.activeTab == 1 {
-		return d.fetchAssoc()
+		return d.fetchAssoc(true)
 	}
 	return d.loadDetail(true)
 }
@@ -649,7 +643,7 @@ func (d *DetailScreen) confirmBindings() []binding.Binding {
 // Bindings are the actions available in the current tab and mode; the footer,
 // help and key dispatch all read this one list. D never deletes on the
 // Associations tab: that tab's D is the remove-link slot, inert until the graph
-// unbind adapter exists (T-4.5); `a` exists only on Fields.
+// unbind adapter exists (T-4.5); `a` is all-fields on Fields and add-link on Associations.
 func (d *DetailScreen) Bindings() []binding.Binding {
 	j := func() tea.Cmd { return d.handleExportKey(keyRune('j')) }
 	J := func() tea.Cmd { return d.handleExportKey(keyRune('J')) }
@@ -700,6 +694,9 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 	inflightKeys := []string{"esc", "D", "e", "E"}
 	if d.inflight() { // only then: the provider's A and . must not look taken
 		inflightKeys = append(inflightKeys, "A", ".")
+		if !fields {
+			inflightKeys = append(inflightKeys, "a")
+		}
 	}
 	bs := []binding.Binding{
 		hid(popCmd, func() bool { return !d.inflight() }, "esc"),
@@ -714,7 +711,10 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 		)
 	} else {
 		_, _, linkOK := d.selectedLink()
+		_, addOK := d.addChoice()
 		bs = append(bs,
+			adv(groupAct, 71, "a", "add link", []string{"a"}, d.addLink, func() bool { return addOK && !d.inflight() && !d.actPreviewing }),
+			hid(d.addLinkBlocked, func() bool { return !addOK && !d.inflight() }, "a"),
 			adv(groupAct, 70, "D", "remove link", []string{"D"}, d.removeLink, func() bool { return linkOK && !d.inflight() && !d.actPreviewing }),
 			hid(d.removeLinkBlocked, func() bool { return !linkOK && !d.inflight() }, "D"),
 			adv(groupNav, 88, "enter", "open", []string{"enter"}, d.openAssocDetail, func() bool { return len(d.assocTable.Rows) > 0 && !d.assocLoading }),
@@ -753,6 +753,9 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 	case "ad":
 		bs = append(bs, adv(groupNav, 74, "t", "translation rules", []string{"t"}, d.translationRules, func() bool { return loaded && d.id != "" }))
 	}
+	if _, ok := d.insightsScope(); ok {
+		bs = append(bs, adv(groupAct, 4, "i", "insights", []string{"i"}, d.insights, nil))
+	}
 	if loaded && !d.inflight() && !d.actPreviewing {
 		bs = append(bs, providerBindings(d.session, DetailObject{ResourceKey: d.entry.Key, ID: d.id, Name: d.name, Data: d.data}, bs)...)
 	}
@@ -788,7 +791,7 @@ func (d *DetailScreen) translationRules() tea.Cmd {
 
 // Busy lights the header activity indicator while a read or a delete is in flight.
 func (d *DetailScreen) Busy() bool {
-	return d.loading || d.refreshing || d.assocLoading || d.deleting || d.actBusy()
+	return d.loading || d.refreshing || d.assocLoading || len(d.assocInflight) > 0 || d.deleting || d.actBusy()
 }
 
 // SafeToLeave is false only while a write (a delete or an action) is in flight;
