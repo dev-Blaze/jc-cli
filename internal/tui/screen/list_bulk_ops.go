@@ -343,23 +343,26 @@ func (l *ListScreen) runBulkEach(a session.Action) {
 	}
 	s, f, e := l.session, l.fetcher, l.entry
 	auth, err := s.Authorize(a)
-	if err == nil {
-		err = auth.Consume(s, a)
-	}
 	if err != nil {
 		st.pending = writeBlockedFlash(s, safe(err.Error()))
 		return
 	}
 	st.phase, st.gen = bulkRun, fetch.NextGeneration()
 	gen := st.gen
+	// The one authorization is burned when the batch starts, so replaying this
+	// command writes nothing; each delete then rechecks policy through its guard.
+	guard := func() error { return s.Check(a) }
 	st.pending = tea.Batch(l.tick(), func() tea.Msg {
 		var res actions.Result
+		if err := auth.Consume(s, a); err != nil {
+			return bulkResultMsg{gen: gen, res: actions.Result{Status: actions.StatusFailed}, err: err}
+		}
 		for _, id := range a.Targets {
 			var cmd tea.Cmd
 			if e.ClientType == tui.ClientV1 {
-				cmd = f.DeleteV1(e.Key, e.ListEndpoint, id, gen)
+				cmd = f.DeleteV1(e.Key, e.ListEndpoint, id, gen, guard)
 			} else {
-				cmd = f.DeleteV2(e.Key, e.ListEndpoint, id, gen)
+				cmd = f.DeleteV2(e.Key, e.ListEndpoint, id, gen, guard)
 			}
 			if m, ok := cmd().(fetch.MutationResultMsg); !ok || m.Err != nil {
 				msg := "no result"
