@@ -96,6 +96,8 @@ var focusZones = []string{
 // userAggregation holds client-side bucketed user data.
 type userAggregation struct {
 	Active    int
+	Pending   int
+	Unknown   int
 	Suspended int
 	Locked    int
 	MFAOn     int
@@ -465,14 +467,6 @@ func (d *DashboardScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		d.refreshPending = false
 		d.refreshCancel = nil
-		d.userAgg = nil
-		d.deviceAgg = nil
-		d.eventCount = 0
-		d.eventsErr = ""
-		d.eventsByService = make(map[string]int)
-		d.policyCompliance = nil
-		d.eventSparkline = [sparklineDays]int{}
-		d.sparklineReady = 0
 		return d, d.Init()
 
 	case spinner.TickMsg:
@@ -489,14 +483,6 @@ func (d *DashboardScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "esc":
 			return d, func() tea.Msg { return tui.PopScreenMsg{} }
 		case "r":
-			d.userAgg = nil
-			d.deviceAgg = nil
-			d.eventCount = 0
-			d.eventsErr = ""
-			d.eventsByService = make(map[string]int)
-			d.policyCompliance = nil
-			d.eventSparkline = [sparklineDays]int{}
-			d.sparklineReady = 0
 			d.retries = make(map[string]int)
 			return d, d.Init()
 		case "left", "h":
@@ -530,7 +516,7 @@ func (d *DashboardScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return d, d.pushCardScreen()
 			}
 			return d, nil
-		case "c":
+		case ",", "c":
 			return d, func() tea.Msg {
 				return tui.PushScreenMsg{Screen: NewDashboardConfigScreen()}
 			}
@@ -713,7 +699,7 @@ func (d *DashboardScreen) View() string {
 		sb.WriteString(style.Help.Render("Fetching data... " + d.loadingIndicator()))
 	} else {
 		scrollPos := d.scrollIndicator()
-		helpText := "r:refresh  c:config  esc:back  j/k:scroll  tab:focus  " + style.Glyphs().LeftRight + ":cards  enter:open  " + scrollPos
+		helpText := "r:refresh  ,:settings  esc:back  j/k:scroll  tab:focus  " + style.Glyphs().LeftRight + ":cards  enter:open  " + scrollPos
 		if d.refreshInterval > 0 {
 			helpText += fmt.Sprintf("  auto:%s", d.refreshInterval)
 		}
@@ -782,7 +768,7 @@ func (d *DashboardScreen) renderStatCards() string {
 	}
 	cardWidth := 0
 	if d.width > 0 {
-		cardWidth = d.width / cardsPerRow
+		cardWidth = d.width/cardsPerRow - 1
 		if cardWidth < 14 {
 			cardWidth = 14
 		}
@@ -868,6 +854,8 @@ func (d *DashboardScreen) renderLeftWidgets(columns int) string {
 					{Label: "Active", Value: d.userAgg.Active, Color: style.ColorSuccess},
 					{Label: "Suspended", Value: d.userAgg.Suspended, Color: style.ColorWarning},
 					{Label: "Locked", Value: d.userAgg.Locked, Color: style.ColorError},
+					{Label: "Pending", Value: d.userAgg.Pending, Color: style.ColorWarning},
+					{Label: "Unknown", Value: d.userAgg.Unknown, Color: style.ColorMuted},
 				},
 			}
 			sb.WriteString(chart.View())
@@ -903,7 +891,7 @@ func (d *DashboardScreen) renderLeftWidgets(columns int) string {
 			sb.WriteString(d.renderErrorWidget("Policy Compliance", d.errors[wkPolicies], widgetWidth))
 		} else if d.policyCompliance != nil {
 			chart := component.BarChart{
-				Title:   "Policy Compliance",
+				Title:   "Policy Compliance (first up to 5; total unknown)",
 				Width:   widgetWidth,
 				Focused: d.isZoneFocused("policies"),
 				Items: []component.BarItem{
@@ -1073,7 +1061,7 @@ func (d *DashboardScreen) renderLoadingWidget(title string, _ int) string {
 
 func (d *DashboardScreen) renderErrorWidget(title, errMsg string, _ int) string {
 	titleStyle := lipgloss.NewStyle().Bold(true).Foreground(style.ColorSecondary)
-	return titleStyle.Render(title) + "\n" + style.Error.Render("error: "+errMsg) + "\n"
+	return titleStyle.Render(title) + "\n" + style.Error.Render("error: "+safe(errMsg)) + "\n"
 }
 
 // --- Data Aggregation ---
@@ -1085,10 +1073,12 @@ func aggregateUsers(data []json.RawMessage) (*userAggregation, error) {
 	agg := &userAggregation{}
 	for i, raw := range data {
 		var u struct {
-			Activated     bool `json:"activated"`
-			Suspended     bool `json:"suspended"`
-			AccountLocked bool `json:"account_locked"`
-			TOTPEnabled   bool `json:"totp_enabled"`
+			Activated     *bool `json:"activated"`
+			Suspended     bool  `json:"suspended"`
+			AccountLocked bool  `json:"account_locked"`
+			MFAEnrollment struct {
+				OverallStatus string `json:"overallStatus"`
+			} `json:"mfaEnrollment"`
 		}
 		if err := json.Unmarshal(raw, &u); err != nil {
 			return nil, fmt.Errorf("user %d of %d did not decode: %w — counts would be incomplete", i+1, len(data), err)
@@ -1099,10 +1089,14 @@ func aggregateUsers(data []json.RawMessage) (*userAggregation, error) {
 			agg.Locked++
 		case u.Suspended:
 			agg.Suspended++
+		case u.Activated == nil:
+			agg.Unknown++
+		case !*u.Activated:
+			agg.Pending++
 		default:
 			agg.Active++
 		}
-		if u.TOTPEnabled {
+		if u.MFAEnrollment.OverallStatus == "ENROLLED" {
 			agg.MFAOn++
 		}
 	}

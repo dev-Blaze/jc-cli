@@ -184,10 +184,10 @@ func TestDashboardScreen_UserAggregation(t *testing.T) {
 	d.Update(fetch.ListResultMsg{
 		ResourceKey: wkUserList,
 		Data: []json.RawMessage{
-			json.RawMessage(`{"activated":true,"totp_enabled":true}`),
+			json.RawMessage(`{"activated":true,"mfaEnrollment":{"overallStatus":"ENROLLED"}}`),
 			json.RawMessage(`{"activated":true,"totp_enabled":false}`),
 			json.RawMessage(`{"suspended":true,"totp_enabled":false}`),
-			json.RawMessage(`{"account_locked":true,"totp_enabled":true}`),
+			json.RawMessage(`{"account_locked":true,"mfaEnrollment":{"overallStatus":"ENROLLED"}}`),
 		},
 		TotalCount: 4,
 		Generation: gen,
@@ -390,8 +390,8 @@ func TestDashboardScreen_RefreshResetsState(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("refresh should return a command")
 	}
-	if d.userAgg != nil {
-		t.Error("userAgg should be nil after refresh")
+	if d.userAgg == nil {
+		t.Error("refresh should preserve userAgg")
 	}
 }
 
@@ -410,7 +410,7 @@ func TestDashboardScreen_ResponsiveColumns(t *testing.T) {
 
 func TestAggregateUsers(t *testing.T) {
 	data := []json.RawMessage{
-		json.RawMessage(`{"activated":true,"totp_enabled":true}`),
+		json.RawMessage(`{"activated":true,"mfaEnrollment":{"overallStatus":"ENROLLED"}}`),
 		json.RawMessage(`{"activated":true,"totp_enabled":false}`),
 		json.RawMessage(`{"suspended":true}`),
 		json.RawMessage(`{"account_locked":true}`),
@@ -855,7 +855,7 @@ func TestDashboardAutoRefreshLifecycle(t *testing.T) {
 		t.Fatal("stale timer refreshed dashboard after reveal")
 	}
 	msg := cmd().(autoRefreshMsg)
-	if _, next := d.Update(msg); next == nil || d.userAgg != nil {
+	if _, next := d.Update(msg); next == nil || d.userAgg == nil || d.userAgg.Total != 42 {
 		t.Fatal("current timer did not refresh and reschedule")
 	}
 	if _, cmd := d.Update(msg); cmd != nil {

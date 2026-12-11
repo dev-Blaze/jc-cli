@@ -224,7 +224,7 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 	if len(d.NotEnrolled) > 0 {
 		lines = append(lines, "", style.SectionHeader.Render(fmt.Sprintf("Not enrolled (%d)", len(d.NotEnrolled))))
 		for _, name := range d.NotEnrolled {
-			lines = append(lines, "  "+name)
+			lines = append(lines, "  "+safe(name))
 		}
 	}
 	return lines
@@ -237,7 +237,7 @@ func (s *MFAOverviewScreen) View() string {
 		fmt.Fprintln(&b, s.spinner.View()+" Aggregating MFA posture (org settings + user enrollment)...")
 		return b.String()
 	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "+s.err))
+		fmt.Fprintln(&b, style.Error.Render("Error: "+safe(s.err)))
 		fmt.Fprintln(&b)
 		fmt.Fprintln(&b, style.Subtitle.Render("r retry · Esc back"))
 		return b.String()
