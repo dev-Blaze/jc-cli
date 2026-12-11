@@ -215,7 +215,8 @@ func (s *PatchPoliciesListScreen) Bindings() []binding.Binding {
 	case len(s.rows) == 0:
 		return []binding.Binding{adv(groupAct, 90, "r", "refresh", []string{"r"}, s.refresh, nil), back}
 	}
-	bs := t58PickBindings(s.list, "detail", func(r patchPolicyRow) tea.Cmd {
+	search := func(r patchPolicyRow) string { return safe(r.Name) + " " + r.Template + " " + r.OS }
+	bs := t58PickBindings(s.list, func() int { return t58Matches(s.rows, s.list.Filter(), search) }, "detail", func(r patchPolicyRow) tea.Cmd {
 		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewPatchPolicyDetailScreen(r)} }
 	})
 	return append(bs, adv(groupAct, 50, "r", "refresh", []string{"r"}, s.refresh, func() bool { return !s.list.Filtering() }))

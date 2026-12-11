@@ -726,12 +726,12 @@ func (s *PasswordPolicyScreen) Bindings() []binding.Binding {
 		adv(groupAct, 95, "space", "toggle", []string{" ", "enter"}, s.toggle, func() bool { return canWrite() && isBool() }),
 		hid(s.toggle, func() bool { return canWrite() && isBool() }, "h", "l"),
 		adv(groupAct, 94, "enter", "edit", []string{"enter"}, s.startEdit, func() bool { return canWrite() && isNum() }),
-		adv(groupNav, 90, "j/k", "move", []string{"j", "down"}, func() tea.Cmd { s.move(1); return nil }, has),
-		hid(func() tea.Cmd { s.move(-1); return nil }, has, "k", "up"),
+		adv(groupNav, 90, "j", "down", []string{"j", "down"}, func() tea.Cmd { s.move(1); return nil }, func() bool { return has() && s.cursor < len(s.rows)-1 }),
+		adv(groupNav, 89, "k", "up", []string{"k", "up"}, func() tea.Cmd { s.move(-1); return nil }, func() bool { return s.cursor > 0 }),
 		adv(groupNav, 80, "g", "group policies", []string{"g"}, s.openGroupPolicies, groups),
 		adv(groupAct, 50, "r", "reload", []string{"r"}, s.reload, func() bool { return !dirty() }),
 		hid(teach("Save or discard your changes (esc) before reloading"), dirty, "r"),
-		adv(groupNav, 40, "esc", "back", []string{"esc"}, s.leave, nil),
+		hid(s.leave, nil, "esc"),
 	}
 }
 

@@ -154,7 +154,7 @@ func TestT58DeviceSettingsReadOnlyBrowses(t *testing.T) {
 		t.Fatalf("j should move in a read-only session (%d -> %d)", before, s.cursor)
 	}
 	h := hints(s.Bindings())
-	if strings.Contains(h, "ctrl+s") || strings.Contains(h, "toggle") || !strings.Contains(h, "j/k:move") {
+	if strings.Contains(h, "ctrl+s") || strings.Contains(h, "toggle") || !strings.Contains(h, "j:down") {
 		t.Errorf("read-only hints = %q", h)
 	}
 	if !strings.Contains(d.View(), "Read-only") {

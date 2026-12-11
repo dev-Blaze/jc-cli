@@ -16,6 +16,7 @@ import (
 type TablePickerScreen struct {
 	entry         tui.ResourceEntry
 	list          *component.PickList[string]
+	names         []string
 	width, height int
 }
 
@@ -32,7 +33,7 @@ func NewTablePickerScreen(entry tui.ResourceEntry, tables []string) *TablePicker
 		Noun:   "tables",
 	})
 	pl.SetItems(sorted)
-	return &TablePickerScreen{entry: entry, list: pl}
+	return &TablePickerScreen{entry: entry, list: pl, names: sorted}
 }
 
 func (t *TablePickerScreen) Title() string { return "System Insights" }
@@ -48,7 +49,8 @@ func (t *TablePickerScreen) HelpKeys() string { return hints(t.Bindings()) }
 
 // Bindings are the list's own keys, with Enter opening the table.
 func (t *TablePickerScreen) Bindings() []binding.Binding {
-	return t58PickBindings(t.list, "open", func(name string) tea.Cmd { return t.open(name) })
+	visible := func() int { return t58Matches(t.names, t.list.Filter(), func(n string) string { return n }) }
+	return t58PickBindings(t.list, visible, "open", func(name string) tea.Cmd { return t.open(name) })
 }
 
 func (t *TablePickerScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

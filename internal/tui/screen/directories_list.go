@@ -229,7 +229,8 @@ func (s *DirectoriesListScreen) Bindings() []binding.Binding {
 	case len(s.rows) == 0:
 		return []binding.Binding{adv(groupAct, 90, "r", "refresh", []string{"r"}, s.refresh, nil), back}
 	}
-	bs := t58PickBindings(s.list, "detail", func(r directoryRow) tea.Cmd {
+	search := func(r directoryRow) string { return safe(r.Name) + " " + safe(r.Type) }
+	bs := t58PickBindings(s.list, func() int { return t58Matches(s.rows, s.list.Filter(), search) }, "detail", func(r directoryRow) tea.Cmd {
 		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewDirectoryDetailScreen(r)} }
 	})
 	return append(bs, adv(groupAct, 50, "r", "refresh", []string{"r"}, s.refresh, func() bool { return !s.list.Filtering() }))
