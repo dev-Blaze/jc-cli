@@ -176,7 +176,10 @@ func TestT61PaletteListsSwitcherOnlyWhenInstalled(t *testing.T) {
 func TestT61GateClientsWrapsOnceAndRestores(t *testing.T) {
 	built := 0
 	orig := newV2ClientForDirectories
-	newV2ClientForDirectories = func() (*api.V2Client, error) { built++; return &api.V2Client{Client: &api.Client{HTTP: &http.Client{}}}, nil }
+	newV2ClientForDirectories = func() (*api.V2Client, error) {
+		built++
+		return &api.V2Client{Client: &api.Client{HTTP: &http.Client{}}}, nil
+	}
 	v2Slots[4].orig = newV2ClientForDirectories // directories slot: the test double is the "startup" factory
 	t.Cleanup(func() { newV2ClientForDirectories = orig; v2Slots[4].orig = orig })
 
