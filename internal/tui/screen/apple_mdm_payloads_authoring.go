@@ -196,8 +196,11 @@ func (s *AppleMDMPayloadsAuthoringScreen) TextInputActive() bool {
 
 // Dirty is true from the first editor hand-off until the policy is written (or
 // the work is abandoned): the edited values live only in this screen's temp file.
+// A typed policy name counts too.
 func (s *AppleMDMPayloadsAuthoringScreen) Dirty() bool {
 	switch s.stage {
+	case authorStageName:
+		return strings.TrimSpace(s.name.Value()) != ""
 	case authorStageEditing, authorStageValidating, authorStageErrors, authorStagePreview, authorStageCreating, authorStageDeclined:
 		return true
 	}
@@ -265,8 +268,8 @@ func (s *AppleMDMPayloadsAuthoringScreen) Bindings() []binding.Binding {
 		return []binding.Binding{
 			adv(groupAct, 100, "enter", "edit values", []string{"enter"}, s.startEditor, writeOK),
 			hid(func() tea.Cmd { return writeBlockedFlash(s.sess, "no authorizable CLI path to create a policy") }, func() bool { return !writeOK() }, "enter"),
-			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, popCmd, nil),
-			hid(popCmd, nil, "ctrl+o"),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, s.leave, nil),
+			hid(s.leave, nil, "ctrl+o"),
 		}
 	}
 	// Validation errors, or a declined plan: re-edit or leave.

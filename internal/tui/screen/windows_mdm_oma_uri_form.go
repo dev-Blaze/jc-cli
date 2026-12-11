@@ -404,8 +404,17 @@ func (s *WindowsMDMOMAURIFormScreen) Bindings() []binding.Binding {
 		adv(groupAct, 85, "space", "toggle", []string{" ", "space", "enter"}, s.toggleBool, func() bool { return row != nil && row.kind == windowsRowKindBool }),
 		adv(groupAct, 60, "ctrl+d", "remove row", []string{"ctrl+d"}, s.removeFocusedRow, func() bool { return row != nil }),
 		adv(groupNav, 50, "esc", "back", []string{"esc"}, s.leave, nil),
-		hid(s.leave, nil, "ctrl+o"),
+		hid(s.leaveChord, nil, "ctrl+o"),
 	}
+}
+
+// leaveChord is ctrl+o: esc keeps a create draft for the picker, but the chord
+// is the shell's "go back", so it refuses while the form holds work.
+func (s *WindowsMDMOMAURIFormScreen) leaveChord() tea.Cmd {
+	if s.mode != formModeEdit && s.Dirty() {
+		return flashCmd("Finish work or save the draft before leaving (esc keeps the draft)", component.Warn)
+	}
+	return s.leave()
 }
 
 // windowsConfirmBindings are the keys of an open confirmation: only lowercase y

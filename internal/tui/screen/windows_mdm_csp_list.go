@@ -265,7 +265,7 @@ func (s *WindowsMDMCSPListScreen) Bindings() []binding.Binding {
 		adv(groupAct, 80, "c", "author", []string{"c"}, s.openDraft, func() bool { return len(s.draft.settings) > 0 && s.writeOK() }),
 		hid(teach("Draft is empty: press a on a setting to add it"), func() bool { return len(s.draft.settings) == 0 && s.writeOK() }, "c"),
 		hid(func() tea.Cmd { return writeBlockedFlash(s.session, "") }, func() bool { return !s.writeOK() }, "a", "c"),
-		retry)
+		adv(groupAct, 90, "r", "refresh", []string{"r"}, s.reload, nil))
 	if s.list.Filter() == "" {
 		out = append(out, back)
 	}

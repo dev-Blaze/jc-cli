@@ -278,7 +278,12 @@ func (s *AppleMDMPoliciesListScreen) Bindings() []binding.Binding {
 		return t51PickBindings(s.list, "", nil)
 	}
 	selected := func() bool { _, ok := s.list.Selected(); return ok }
-	bs := t51PickBindings(s.list, "edit", s.openRow)
+	// Without a write path the form still opens (ctrl+s is refused there), so say "view".
+	open := "edit"
+	if !appleWriteAvailable(s.session, true) {
+		open = "view"
+	}
+	bs := t51PickBindings(s.list, open, s.openRow)
 	return append(bs,
 		adv(groupAct, 50, "r", "refresh", []string{"r"}, s.reload, nil),
 		adv(groupAct, 40, "y", "copy id", []string{"y"}, func() tea.Cmd {
