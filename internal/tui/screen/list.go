@@ -86,6 +86,9 @@ func (l *ListScreen) SetSession(s *session.Session) {
 func NewListScreen(entry tui.ResourceEntry) *ListScreen {
 	s := spinner.New()
 	s.Spinner = spinner.Dot
+	if style.Plain() {
+		s.Spinner = spinner.Spinner{Frames: []string{"*"}, FPS: spinner.Dot.FPS} // one static frame: nothing to animate or announce
+	}
 	s.Style = style.Spinner
 
 	columns := entry.Schema.DefaultFields
@@ -148,13 +151,16 @@ func (l *ListScreen) TextInputActive() bool {
 }
 
 func (l *ListScreen) Init() tea.Cmd {
+	if style.Plain() {
+		return l.startFirst(false)
+	}
 	l.ticking = true
 	return tea.Batch(l.spinner.Tick, l.startFirst(false))
 }
 
-// tick starts the spinner when no tick is running.
+// tick starts the spinner when no tick is running. Plain mode never animates.
 func (l *ListScreen) tick() tea.Cmd {
-	if l.ticking {
+	if l.ticking || style.Plain() {
 		return nil
 	}
 	l.ticking = true
@@ -374,6 +380,9 @@ func (l *ListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		l.frame++
 		return l, cmd
 
+	case tea.MouseMsg:
+		return l, l.mouse(msg)
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(l.Bindings()).Dispatch(msg); ok {
 			return l, cmd
@@ -407,6 +416,39 @@ func (l *ListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return l, nil
+}
+
+// mouse handles the pointer events the shell lets through (see
+// tui.TranslateMouse): coordinates are local to this screen's View. The wheel
+// moves the cursor and a left press selects the row under it. Neither opens,
+// marks, confirms or runs anything; those stay on keys. Nothing happens while
+// the prompt, export chooser or a batch flow owns input, or when no table is
+// drawn.
+func (l *ListScreen) mouse(m tea.MouseMsg) tea.Cmd {
+	if m.Action != tea.MouseActionPress || l.height <= 0 || l.bulk != nil || l.exporting || l.filterBar.Focused() {
+		return nil
+	}
+	if len(l.table.Rows) == 0 || l.loadErr != nil || (l.loading && len(l.all) == 0) { // View draws no table
+		return nil
+	}
+	l.fitTable()
+	switch m.Button {
+	case tea.MouseButtonWheelUp:
+		l.table.MoveCursor(-tui.MouseWheelStep)
+	case tea.MouseButtonWheelDown:
+		l.table.MoveCursor(tui.MouseWheelStep)
+	case tea.MouseButtonLeft:
+		top := 1 // title line
+		if l.filterBar.ChipsView(l.width) != "" {
+			top++
+		}
+		if !l.table.SelectAt(m.X, m.Y-top) {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return l.maybeMore()
 }
 
 // refresh refetches the first page without clearing the rows shown.
@@ -1003,7 +1045,7 @@ func (l *ListScreen) body(h int) string {
 		}
 		return p.View()
 	case l.loading && len(l.all) == 0:
-		return component.Loading{Width: w, Height: h, Noun: l.noun(), Started: l.started, Now: l.now, Frame: l.frame,
+		return component.Loading{Width: w, Height: h, Noun: l.noun(), Started: l.started, Now: l.now, Frame: l.frame, Plain: style.Plain(),
 			Actions: []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))}}.View()
 	case rows == 0:
 		filter := l.currentQuery().text()

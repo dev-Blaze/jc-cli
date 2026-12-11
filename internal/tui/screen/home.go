@@ -3,6 +3,7 @@ package screen
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/TheJumpCloud/jc-cli/internal/config"
@@ -327,6 +328,10 @@ func (h *HomeScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		h.refocus(was, had)
 		return h, nil
 
+	case tea.MouseMsg:
+		h.mouse(msg)
+		return h, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(h.Bindings()).Dispatch(msg); ok {
 			return h, cmd
@@ -567,6 +572,73 @@ func (h *HomeScreen) updateGridMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return h, nil
 }
 
+// mouse handles the pointer events the shell lets through (coordinates local
+// to this View). The wheel moves the cursor within its column and a left press
+// on an entry (or a collapsed category) focuses it. Neither opens or expands
+// anything: that stays on Enter. The Pinned row and the filter are keyboard
+// only.
+func (h *HomeScreen) mouse(m tea.MouseMsg) {
+	if m.Action != tea.MouseActionPress || h.filtering || !h.sized || len(h.filtered) == 0 {
+		return
+	}
+	switch m.Button {
+	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		if h.onPins {
+			return
+		}
+		step := tui.MouseWheelStep
+		if m.Button == tea.MouseButtonWheelUp {
+			step = -step
+		}
+		cols := h.buildColumns()
+		n := len(h.selectable(cols[max(0, min(h.gridCur.col, len(cols)-1))]))
+		h.gridCur.row = max(0, min(h.gridCur.row+step, n-1))
+	case tea.MouseButtonLeft:
+		h.click(m.X, m.Y)
+	}
+}
+
+// click focuses the cell at body-local (x, y), using the same layout and
+// windowing the view used: head lines first, then the visible slice of rows.
+func (h *HomeScreen) click(x, y int) {
+	head, cols, colW, body, selLine := h.gridFrame()
+	if h.height <= 1 || x < 0 {
+		return // one line shows only the focused row: nothing to aim at
+	}
+	head, _, room := trimChrome(h.height, head, h.describeFocus())
+	y -= len(head)
+	if y < 0 {
+		return // title or Pinned row
+	}
+	// Window stand-in rows to learn which body row each visible line shows;
+	// scroll markers come back as other text and map to nothing.
+	ids := make([]string, len(body))
+	for i := range ids {
+		ids[i] = "\x00" + strconv.Itoa(i)
+	}
+	shown := windowLines(ids, selLine, room)
+	if y >= len(shown) || !strings.HasPrefix(shown[y], "\x00") {
+		return
+	}
+	row, _ := strconv.Atoi(shown[y][1:])
+	c := x / colW
+	if c >= len(cols) || x%colW >= colW-2 || row >= len(cols[c]) {
+		return
+	}
+	cell := cols[c][row]
+	if cell.entry == nil && !(cell.header && h.collapsed[cell.cat]) {
+		return
+	}
+	idx := 0
+	for _, g := range cols[c][:row] {
+		if g.entry != nil || (g.header && h.collapsed[g.cat]) {
+			idx++
+		}
+	}
+	h.onPins = false
+	h.gridCur = gridCursor{col: c, row: idx}
+}
+
 // openFocused opens what the cursor is on: an entry or a pin, or expands a
 // collapsed category.
 func (h *HomeScreen) openFocused() tea.Cmd {
@@ -698,16 +770,24 @@ func (h *HomeScreen) viewFilterMode() string {
 
 // viewGridMode renders the Pinned row, the columns and the description.
 func (h *HomeScreen) viewGridMode() string {
+	head, _, _, body, selLine := h.gridFrame()
+	return h.fit(head, body, selLine, h.describeFocus())
+}
+
+// gridFrame lays the grid out: the head lines (title, Pinned row), the
+// columns' cells, the column width and the body lines before windowing, with
+// the line the cursor is on. body[r] shows cols[c][r] for every column c.
+func (h *HomeScreen) gridFrame() (head []string, cols [][]gridCell, colW int, body []string, selLine int) {
 	w := h.layoutWidth()
-	head := []string{h.titleLine()}
+	head = []string{h.titleLine()}
 	if len(h.pins) > 0 {
 		head = append(head, h.pinnedRow(w))
 	}
 
-	cols := h.buildColumns()
-	colW := max(20, min(w/h.columns, maxColWidth)) // wider columns only push the markers away from the names
+	cols = h.buildColumns()
+	colW = max(20, min(w/h.columns, maxColWidth)) // wider columns only push the markers away from the names
 	rendered := make([][]string, len(cols))
-	selLine, height := 0, 0
+	height := 0
 	for c, col := range cols {
 		row := 0
 		for _, cell := range col {
@@ -727,7 +807,7 @@ func (h *HomeScreen) viewGridMode() string {
 		}
 		height = max(height, len(rendered[c]))
 	}
-	body := make([]string, height)
+	body = make([]string, height)
 	for r := range body {
 		var sb strings.Builder
 		for c := range rendered {
@@ -745,7 +825,7 @@ func (h *HomeScreen) viewGridMode() string {
 	if len(h.filtered) == 0 {
 		body = []string{style.DimRow.Render("  No matching resources")}
 	}
-	return h.fit(head, body, selLine, h.describeFocus())
+	return head, cols, colW, body, selLine
 }
 
 // isFocusedCell is whether cell is the one gridCur points at in column c.
@@ -778,6 +858,17 @@ func fitLines(height int, sized bool, head, body []string, selLine int, foot str
 	if avail == 1 {
 		return strings.Join(windowLines(body, selLine, 1), "\n")
 	}
+	head, foot, room := trimChrome(avail, head, foot)
+	lines := append(append([]string(nil), head...), windowLines(body, selLine, room)...)
+	if foot != "" {
+		lines = append(lines, foot)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// trimChrome drops the description, then extra head lines, until three body
+// rows remain, and returns what is kept and the rows left for the body.
+func trimChrome(avail int, head []string, foot string) ([]string, string, int) {
 	const minBody = 3
 	for avail-len(head)-btoi(foot != "") < minBody && (foot != "" || len(head) > 1) {
 		if foot != "" {
@@ -786,12 +877,7 @@ func fitLines(height int, sized bool, head, body []string, selLine int, foot str
 			head = head[:len(head)-1]
 		}
 	}
-	room := avail - len(head) - btoi(foot != "")
-	lines := append(append([]string(nil), head...), windowLines(body, selLine, room)...)
-	if foot != "" {
-		lines = append(lines, foot)
-	}
-	return strings.Join(lines, "\n")
+	return head, foot, avail - len(head) - btoi(foot != "")
 }
 
 func btoi(b bool) int {
