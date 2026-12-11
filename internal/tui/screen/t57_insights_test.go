@@ -321,3 +321,40 @@ func TestT57InsightsErrorSinkSanitized(t *testing.T) {
 }
 
 var _ = tea.KeyMsg{}
+
+func TestT57InsightsUsesSessionFetcherUnlessInjected(t *testing.T) {
+	e := newUXEnv(t)
+	var srv t57Server
+	srv.clock = time.Now
+	e.Net.On("POST", t57Path, srv.handle)
+	sess := session.New(session.Options{Profile: "ops", Fetcher: e.Net.Fetcher()})
+	f := NewInsightsFormScreen(testInsightsEntry())
+	f.SetSession(sess)
+	if f.fetcher != sess.Fetcher() {
+		t.Fatal("the session's fetcher was not adopted")
+	}
+	f.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	_, cmd := f.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if msg, ok := cmd().(tea.BatchMsg); !ok || len(msg) == 0 {
+		t.Fatalf("no query was issued: %T", cmd())
+	}
+	own := e.Net.Fetcher()
+	f = NewInsightsFormScreen(testInsightsEntry())
+	f.SetFetcher(own)
+	f.SetSession(sess)
+	if f.fetcher != own {
+		t.Error("an injected fetcher was replaced by the session's")
+	}
+}
+
+func TestT57InsightsResultsSanitizeTenantText(t *testing.T) {
+	r := newT57Rig(t, nil)
+	r.srv.add(t57Event{ID: "x", Type: "evil\x1b]0;pwned\x07type", User: "al\x1b[31mice\u202e", TS: t57Base.Add(-time.Minute)})
+	r.key("enter")
+	if len(r.f.table.Rows) != 1 {
+		t.Fatalf("rows %d", len(r.f.table.Rows))
+	}
+	if v := r.view(); strings.ContainsRune(v, 0x1b) || strings.ContainsRune(v, 0x07) || strings.ContainsRune(v, 0x202e) {
+		t.Errorf("a control sequence reached the table: %q", v)
+	}
+}

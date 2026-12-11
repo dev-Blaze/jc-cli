@@ -112,6 +112,7 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 	input := func(placeholder string, limit int) textinput.Model {
 		ti := textinput.New()
 		ti.Placeholder = placeholder
+		ti.Prompt = "" // the row's own "> " marks focus; a second one would read as two focused rows
 		ti.CharLimit = limit
 		return ti
 	}
@@ -181,6 +182,16 @@ func insightsSpecs() []component.Column {
 	specs := make([]component.Column, len(insightsDefaultFields))
 	for i, k := range insightsDefaultFields {
 		specs[i] = component.Column{Key: k, Title: k}
+	}
+	specs[0].Renderer = func(raw json.RawMessage) string { // whole seconds: the detail screen has the rest
+		var v string
+		if json.Unmarshal(raw, &v) == nil {
+			if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+				return t.UTC().Format("2006-01-02T15:04:05Z")
+			}
+			return v
+		}
+		return string(raw)
 	}
 	specs[2].Renderer = func(raw json.RawMessage) string {
 		var o map[string]any
@@ -815,7 +826,7 @@ func (f *InsightsFormScreen) statusLine() string {
 	case f.loading && n > 0:
 		s = fmt.Sprintf("%s loading more (%d shown)…", f.spinner.View(), n)
 	case f.loading:
-		s = f.spinner.View() + " querying events…"
+		s = "querying events" // the loading panel below carries the spinner
 	case f.err != nil && n == 0:
 		s = "query failed"
 	case n == 0:
