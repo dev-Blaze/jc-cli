@@ -8,6 +8,8 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/bundle"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -16,73 +18,88 @@ import (
 // licensing gate), and every policy unit. `a` starts the apply flow,
 // `s` opens the drift dashboard.
 type BundleDetailScreen struct {
-	bundle *bundle.Bundle
-	scroll int
-	width  int
-	height int
+	bundle  *bundle.Bundle
+	session *session.Session
+	pg      t53Pager
 }
 
-// bodyLines builds every line below the pinned title (description,
-// source, units) so the View can window them and keep the footer
-// visible on long bundles.
+func NewBundleDetailScreen(b *bundle.Bundle) *BundleDetailScreen {
+	s := &BundleDetailScreen{bundle: b}
+	s.pg.src = s.bodyLines
+	return s
+}
+
+// SetSession implements session.Consumer: it decides whether apply is offered.
+func (s *BundleDetailScreen) SetSession(v *session.Session) { s.session = v }
+
+// bodyLines builds every line (headline, description, source, units); the
+// pager wraps and windows them by cell width.
 func (s *BundleDetailScreen) bodyLines() []string {
 	bd := s.bundle
-	var lines []string
+	origin := ""
+	if bd.Source != nil {
+		origin = bd.Source.Origin
+	}
+	lines := []string{style.Subtitle.Render(fmt.Sprintf("%s v%s (%s)", safe(bd.Name), safe(bd.Version), safe(origin)))}
 	if bd.Description != "" {
-		lines = append(lines, "", "  "+wrapTUIText(bd.Description, s.width-4))
+		lines = append(lines, "", "  "+safe(bd.Description))
 	}
-	lines = append(lines, "", style.SectionHeader.Render("Source"))
-	if bd.Source.Attribution != "" {
-		lines = append(lines, "  "+wrapTUIText(bd.Source.Attribution, s.width-4))
-	}
-	if bd.Source.License != "" {
-		lines = append(lines, "  License: "+bd.Source.License)
-	}
-	if bd.Source.URL != "" {
-		lines = append(lines, "  "+bd.Source.URL)
+	if bd.Source != nil {
+		lines = append(lines, "", style.SectionHeader.Render("Source"))
+		if bd.Source.Attribution != "" {
+			lines = append(lines, "  "+safe(bd.Source.Attribution))
+		}
+		if bd.Source.License != "" {
+			lines = append(lines, "  License: "+safe(bd.Source.License))
+		}
+		if bd.Source.URL != "" {
+			lines = append(lines, "  "+safe(bd.Source.URL))
+		}
 	}
 	lines = append(lines, "", style.SectionHeader.Render(fmt.Sprintf("Policy units (%d)", len(bd.Policies))))
 	for i := range bd.Policies {
 		u := &bd.Policies[i]
 		lines = append(lines, "  "+unitSummary(u))
 		if u.Description != "" {
-			lines = append(lines, "    "+style.Subtitle.Render(u.Description))
+			lines = append(lines, "    "+style.Subtitle.Render(safe(u.Description)))
 		}
 	}
 	return lines
 }
 
-func NewBundleDetailScreen(b *bundle.Bundle) *BundleDetailScreen {
-	return &BundleDetailScreen{bundle: b}
-}
-
-func (s *BundleDetailScreen) Title() string { return "Bundle: " + s.bundle.Name }
+// Title: the breadcrumb carries the bundle name.
+func (s *BundleDetailScreen) Title() string { return "Bundle: " + safe(s.bundle.Name) }
 
 func (s *BundleDetailScreen) Init() tea.Cmd { return nil }
+
+func (s *BundleDetailScreen) applyAvailable() bool {
+	if s.session == nil {
+		return false
+	}
+	return s.session.Check(session.NewAction([]string{"jc", "bundle", "apply"}, []string{"preview"}, []byte("{}"))) == nil
+}
+
+func (s *BundleDetailScreen) Bindings() []binding.Binding {
+	b := s.bundle
+	push := func(sc func() tui.Screen) func() tea.Cmd {
+		return func() tea.Cmd { return func() tea.Msg { return tui.PushScreenMsg{Screen: sc()} } }
+	}
+	bs := []binding.Binding{
+		adv(groupAct, 90, "a", "apply", []string{"a"}, push(func() tui.Screen { return NewBundleApplyScreen(b) }), s.applyAvailable),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.session, "applying a bundle writes policies") }, func() bool { return !s.applyAvailable() }, "a"),
+		adv(groupAct, 80, "s", "status", []string{"s"}, push(func() tui.Screen { return NewBundleStatusScreen(b) }), nil),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil),
+	}
+	return append(bs, s.pg.bindings()...)
+}
 
 func (s *BundleDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = m.Width, m.Height
-		return s, nil
+		s.pg.resize(m.Width, m.Height)
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "a":
-			b := s.bundle
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewBundleApplyScreen(b)}
-			}
-		case "s":
-			b := s.bundle
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewBundleStatusScreen(b)}
-			}
-		case "up", "k":
-			s.scroll = clampScroll(s.scroll-1, len(s.bodyLines()))
-		case "down", "j":
-			s.scroll = clampScroll(s.scroll+1, len(s.bodyLines()))
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
@@ -94,23 +111,13 @@ func unitSummary(u *bundle.PolicyUnit) string {
 	var detail string
 	switch u.Type {
 	case bundle.UnitAppleProfile:
-		detail = fmt.Sprintf("%s profile, %d payload(s)", u.OS, len(u.Profile.Payloads))
+		detail = fmt.Sprintf("%s profile, %d payload(s)", safe(u.OS), len(u.Profile.Payloads))
 	case bundle.UnitWindowsOMAURI:
 		detail = fmt.Sprintf("%d OMA-URI setting(s)", len(u.Settings))
 	case bundle.UnitWindowsRegistry:
 		detail = fmt.Sprintf("%d registry key(s)", len(u.Keys))
 	}
-	return fmt.Sprintf("%-45s %s", u.Name, detail)
+	return fmt.Sprintf("%s  %s", safe(u.Name), strings.TrimSpace(detail))
 }
 
-func (s *BundleDetailScreen) View() string {
-	var b strings.Builder
-	bd := s.bundle
-
-	fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf("%s v%s (%s)", bd.Name, bd.Version, bd.Source.Origin)))
-	// chrome: title + footer blank + footer = 3
-	fmt.Fprintln(&b, renderWindowed(s.bodyLines(), s.scroll, s.height, 3))
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · a apply · s status (drift) · Esc back"))
-	return b.String()
-}
+func (s *BundleDetailScreen) View() string { return s.pg.view() }

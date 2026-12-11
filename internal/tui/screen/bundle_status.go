@@ -3,7 +3,6 @@ package screen
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -12,6 +11,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/bundle"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -25,7 +25,7 @@ type BundleStatusScreen struct {
 	loading bool
 	report  *bundle.StatusReport
 	err     string
-	scroll  int // offsets the per-unit body so the verdict/footer stay pinned
+	pg      t53Pager
 
 	width, height int
 }
@@ -38,12 +38,18 @@ type bundleStatusMsg struct {
 
 func NewBundleStatusScreen(b *bundle.Bundle) *BundleStatusScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
-	return &BundleStatusScreen{bundle: b, spinner: sp, loading: true}
+	s := &BundleStatusScreen{bundle: b, spinner: sp, loading: true}
+	s.pg.src = s.bodyLines
+	return s
 }
 
-func (s *BundleStatusScreen) Title() string { return "Drift: " + s.bundle.Name }
+func (s *BundleStatusScreen) Title() string { return "Drift: " + safe(s.bundle.Name) }
+
+// Busy is a read in flight; SafeToLeave lets the user leave it (the late result is dropped).
+func (s *BundleStatusScreen) Busy() bool        { return s.loading }
+func (s *BundleStatusScreen) SafeToLeave() bool { return true }
 
 func (s *BundleStatusScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.statusCmd())
@@ -67,10 +73,28 @@ func (s *BundleStatusScreen) statusCmd() tea.Cmd {
 	}
 }
 
+func (s *BundleStatusScreen) refresh() tea.Cmd {
+	s.loading, s.err, s.report, s.pg.off = true, "", nil, 0
+	return tea.Batch(s.spinner.Tick, s.statusCmd())
+}
+
+func (s *BundleStatusScreen) Bindings() []binding.Binding {
+	bs := []binding.Binding{adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil)}
+	if !s.loading {
+		retry := "refresh"
+		if s.err != "" {
+			retry = "retry"
+		}
+		bs = append(bs, adv(groupAct, 80, "r", retry, []string{"r"}, s.refresh, nil))
+	}
+	return append(bs, s.pg.bindings()...)
+}
+
 func (s *BundleStatusScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.pg.resize(m.Width, m.Height)
 		return s, nil
 	case spinner.TickMsg:
 		if s.loading {
@@ -87,91 +111,55 @@ func (s *BundleStatusScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "r":
-			if !s.loading {
-				s.loading, s.err, s.report, s.scroll = true, "", nil, 0
-				return s, tea.Batch(s.spinner.Tick, s.statusCmd())
-			}
-		case "up", "k":
-			if s.report != nil {
-				s.scroll = clampScroll(s.scroll-1, s.statusBodyLen())
-			}
-		case "down", "j":
-			if s.report != nil {
-				s.scroll = clampScroll(s.scroll+1, s.statusBodyLen())
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
-// statusBodyLen counts the windowable body lines (per-unit lines +
-// their diffs + orphan lines) so scroll clamps correctly.
-func (s *BundleStatusScreen) statusBodyLen() int {
-	if s.report == nil {
-		return 0
-	}
-	n := 0
-	for _, u := range s.report.Units {
-		n += 1 + len(u.Diffs)
-	}
-	return n + len(s.report.Orphans)
-}
-
-func (s *BundleStatusScreen) View() string {
-	var b strings.Builder
+// bodyLines is the whole report, verdict first so it is never scrolled away
+// from the view's top.
+func (s *BundleStatusScreen) bodyLines() []string {
 	switch {
 	case s.loading:
-		fmt.Fprintln(&b, s.spinner.View()+" Comparing tenant state against the bundle definition...")
-
+		return []string{s.spinner.View() + " Comparing tenant state against the bundle definition..."}
 	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "))
-		fmt.Fprintln(&b, "  "+wrapTUIText(s.err, s.width-4))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("r retry · Esc back"))
-
-	default:
-		r := s.report
-		matched := "provenance marker"
-		if !r.MatchedByMarker {
-			matched = "group name (marker missing)"
-		}
-		fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf(
-			"Policy group %q (matched by %s)", r.PolicyGroupName, matched)))
-		fmt.Fprintln(&b)
-		var lines []string
-		for _, u := range r.Units {
-			var stateLabel string
-			switch u.State {
-			case bundle.StateInSync:
-				stateLabel = style.Success.Render(fmt.Sprintf("%-9s", u.State))
-			case bundle.StateDrifted, bundle.StateMissing:
-				stateLabel = style.Error.Render(fmt.Sprintf("%-9s", u.State))
-			default:
-				stateLabel = fmt.Sprintf("%-9s", u.State)
-			}
-			lines = append(lines, fmt.Sprintf("  %s %s", stateLabel, u.PolicyName))
-			for _, d := range u.Diffs {
-				lines = append(lines, "            ↳ "+wrapTUIText(d, s.width-14))
-			}
-		}
-		for _, o := range r.Orphans {
-			lines = append(lines, fmt.Sprintf("  %s %s (in the policy group but not in the bundle)",
-				style.Error.Render(fmt.Sprintf("%-9s", "orphan")), o))
-		}
-		// chrome: subtitle + blank + blank + verdict + blank + footer = 6
-		fmt.Fprintln(&b, renderWindowed(lines, s.scroll, s.height, 6))
-		fmt.Fprintln(&b)
-		if r.InSync {
-			fmt.Fprintln(&b, style.Success.Render(fmt.Sprintf("In sync (%d units).", len(r.Units))))
-		} else {
-			fmt.Fprintln(&b, style.Error.Render("Drift detected."))
-		}
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · r refresh · Esc back"))
+		return append([]string{style.Error.Render("Error:")}, t53Lines("  ", s.err)...)
+	case s.report == nil:
+		return nil
 	}
-	return b.String()
+	r := s.report
+	matched := "provenance marker"
+	if !r.MatchedByMarker {
+		matched = "group name (marker missing)"
+	}
+	verdict := style.Error.Render("Drift detected.")
+	if r.InSync {
+		verdict = style.Success.Render(fmt.Sprintf("In sync (%d units).", len(r.Units)))
+	}
+	lines := []string{
+		style.Subtitle.Render(fmt.Sprintf("Policy group %q (matched by %s)", safe(r.PolicyGroupName), matched)),
+		verdict, "",
+	}
+	for _, u := range r.Units {
+		label := fmt.Sprintf("%-9s", safe(string(u.State)))
+		switch u.State {
+		case bundle.StateInSync:
+			label = style.Success.Render(label)
+		case bundle.StateDrifted, bundle.StateMissing:
+			label = style.Error.Render(label)
+		}
+		lines = append(lines, fmt.Sprintf("  %s %s", label, safe(u.PolicyName)))
+		for _, d := range u.Diffs {
+			lines = append(lines, "            -> "+safe(d))
+		}
+	}
+	for _, o := range r.Orphans {
+		lines = append(lines, fmt.Sprintf("  %s %s (in the policy group but not in the bundle)",
+			style.Error.Render(fmt.Sprintf("%-9s", "orphan")), safe(o)))
+	}
+	return lines
 }
+
+func (s *BundleStatusScreen) View() string { return s.pg.view() }
