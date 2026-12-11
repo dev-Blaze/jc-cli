@@ -72,6 +72,9 @@ type ListScreen struct {
 func (l *ListScreen) SetSession(s *session.Session) {
 	if l.session != s {
 		l.clearMarks()
+		if !l.bulkRunning() { // a plan reviewed for another session must not outlive it
+			l.bulk = nil
+		}
 	}
 	l.session = s
 	if s != nil && s.Fetcher() != nil && !l.fetcherSet {
