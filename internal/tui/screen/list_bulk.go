@@ -60,26 +60,51 @@ func (l *ListScreen) toggleMark() tea.Cmd {
 	return nil
 }
 
-func (l *ListScreen) markRange() tea.Cmd {
-	if l.onSelect != nil || l.provisional || l.focusedID() == "" || l.bulk != nil {
+// rangeIDs are the IDs from the anchor (or the focused row without one) to the
+// focused row, in table order.
+func (l *ListScreen) rangeIDs() []string {
+	if l.focusedID() == "" {
 		return nil
 	}
 	start := l.indexOfKey(l.table.Rows, "id:"+l.anchor)
 	if start < 0 {
 		start = l.table.Cursor
-		l.anchor = l.focusedID()
 	}
 	end := l.table.Cursor
 	if start > end {
 		start, end = end, start
 	}
+	var ids []string
+	for _, row := range l.table.Rows[start : end+1] {
+		if id := tui.RowID(row, l.entry.Schema.IDField); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// rangeAdds reports whether V would mark something new.
+func (l *ListScreen) rangeAdds() bool {
+	for _, id := range l.rangeIDs() {
+		if !l.marks[id] {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *ListScreen) markRange() tea.Cmd {
+	if l.onSelect != nil || l.provisional || l.focusedID() == "" || l.bulk != nil {
+		return nil
+	}
+	if l.indexOfKey(l.table.Rows, "id:"+l.anchor) < 0 {
+		l.anchor = l.focusedID()
+	}
 	if l.marks == nil {
 		l.marks = make(map[string]bool)
 	}
-	for _, row := range l.table.Rows[start : end+1] {
-		if id := tui.RowID(row, l.entry.Schema.IDField); id != "" {
-			l.marks[id] = true
-		}
+	for _, id := range l.rangeIDs() {
+		l.marks[id] = true
 	}
 	l.syncMarks()
 	return nil

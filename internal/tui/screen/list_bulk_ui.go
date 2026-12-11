@@ -61,7 +61,7 @@ func (l *ListScreen) bulkChooserBindings() []binding.Binding {
 	var out []binding.Binding
 	if _, ok := h["j"]; ok {
 		out = append(out,
-			adv(groupNav, 90, "j/k", "move", h["j"].Key.Keys(), step("j", "g"), nil),
+			adv(groupNav, 90, "j/k", "move", h["j"].Key.Keys(), step("j", "g"), func() bool { return len(l.bulkChoices()) > 1 }),
 			hid(step("k", "G"), nil, h["k"].Key.Keys()...),
 			hid(h["g"].Handler, nil, h["g"].Key.Keys()...),
 			hid(h["G"].Handler, nil, h["G"].Key.Keys()...),
