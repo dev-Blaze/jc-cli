@@ -72,7 +72,8 @@ func wkEventService(service string) string {
 
 // retryWidgetMsg triggers a retry for a specific widget.
 type retryWidgetMsg struct {
-	Key string
+	Key        string
+	generation int64
 }
 
 // autoRefreshMsg triggers a full dashboard refresh on a timer.
@@ -459,6 +460,9 @@ func (d *DashboardScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return d, nil
 
 	case retryWidgetMsg:
+		if d.covered || d.disposed || d.generations[msg.Key] != msg.generation {
+			return d, nil
+		}
 		return d, d.retryWidget(msg.Key)
 
 	case autoRefreshMsg:
@@ -624,8 +628,9 @@ func (d *DashboardScreen) scheduleRetry(key string) tea.Cmd {
 	}
 	d.retries[key] = count + 1
 	delay := time.Duration(10<<uint(count)) * time.Second // 10s, 20s, 40s
+	generation := d.generations[key]
 	return tea.Tick(delay, func(time.Time) tea.Msg {
-		return retryWidgetMsg{Key: key}
+		return retryWidgetMsg{Key: key, generation: generation}
 	})
 }
 
