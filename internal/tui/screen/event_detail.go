@@ -188,11 +188,6 @@ func (e *EventDetailScreen) Busy() bool { return e.explaining }
 // SafeToLeave: the explanation only reads; leaving drops its result.
 func (e *EventDetailScreen) SafeToLeave() bool { return true }
 
-// scrollable is true when the fields do not fit the viewport.
-func (e *EventDetailScreen) scrollable() bool {
-	return e.ready && (!e.viewport.AtTop() || !e.viewport.AtBottom())
-}
-
 // Confirming reports the export format prompt, which owns the next key.
 func (e *EventDetailScreen) Confirming() bool { return e.exporting }
 
@@ -208,8 +203,8 @@ func (e *EventDetailScreen) Bindings() []binding.Binding {
 	}
 	return []binding.Binding{
 		hid(popCmd, nil, "esc"),
-		adv(groupNav, 80, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { e.viewport.LineDown(1); return nil }, e.scrollable),
-		hid(func() tea.Cmd { e.viewport.LineUp(1); return nil }, e.scrollable, "k", "up"),
+		adv(groupNav, 80, "j", "scroll down", []string{"j", "down"}, func() tea.Cmd { e.viewport.LineDown(1); return nil }, func() bool { return e.ready && !e.viewport.AtBottom() }),
+		adv(groupNav, 79, "k", "scroll up", []string{"k", "up"}, func() tea.Cmd { e.viewport.LineUp(1); return nil }, func() bool { return e.ready && !e.viewport.AtTop() }),
 		adv(groupAct, 70, "x", "explain", []string{"x"}, e.triggerExplain, func() bool { return !e.explaining }),
 		adv(groupAct, 60, "y", "copy JSON", []string{"y"}, func() tea.Cmd { f := e.copyJSON(); return func() tea.Msg { return f } }, nil),
 		hid(func() tea.Cmd { return aliasFlash(e.copyJSON(), "Copy JSON moved to y") }, nil, "c"),

@@ -424,7 +424,7 @@ func (f *InsightsFormScreen) resultBindings() []binding.Binding {
 		adv(groupAct, 80, "f", followDesc, []string{"f"}, f.toggleFollow, func() bool { return idle() && f.err == nil }),
 		adv(groupAct, 75, "n", "more", []string{"n"}, f.loadMore, func() bool { return idle() && f.more && len(f.table.Rows) < insightsMaxRows }),
 		adv(groupAct, 70, "r", "re-run", []string{"r"}, f.rerun, idle),
-		adv(groupNav, 50, "j/k", "scroll", []string{"j", "down"}, nav(1), rows),
+		hid(nav(1), rows, "j", "down"), // movement keys are not advertised, as on the lists
 		hid(nav(-1), rows, "k", "up"),
 		hid(func() tea.Cmd { f.table.GoToTop(); return nil }, rows, "g", "home"),
 		hid(func() tea.Cmd { f.table.GoToBottom(); return nil }, rows, "G", "end"),
