@@ -212,7 +212,9 @@ func (f *InsightsFormScreen) SafeToLeave() bool { return true }
 func (f *InsightsFormScreen) Dirty() bool { return false }
 
 // TextInputActive reports whether a form text field owns the keyboard.
-func (f *InsightsFormScreen) TextInputActive() bool { return !f.submitted && f.textField(f.focusedField) }
+func (f *InsightsFormScreen) TextInputActive() bool {
+	return !f.submitted && f.textField(f.focusedField)
+}
 
 func (f *InsightsFormScreen) textField(id int) bool {
 	return id == fEvent || id == fFrom || id == fTo
