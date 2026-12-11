@@ -209,7 +209,7 @@ func TestTUIRecipeRunnerRefusesNestedAndCancelled(t *testing.T) {
 	f.install(t)
 	sess := session.New(session.Options{Profile: "p", Lookup: tuiCommandClass})
 	start := newTUIRecipeRunner(sess)
-	for _, cmd := range []string{"tui", "multi --profiles a,b -- users list", "mcp serve", "recipe run onboard-user", "users list --org other", "users list --profile=other", "users list --api-key k", "users list --region eu", "auth login", "config set active_profile x", "nonsense"} {
+	for _, cmd := range []string{"tui", "multi --profiles a,b -- users list", "mcp serve", "recipe run onboard-user", "users list --org other", "users list --profile=other", "users list --api-key k", "users list --region eu", "auth login", "config set active_profile x", "nonsense", "users ls", "users lis"} {
 		if _, err := start(context.Background(), recipe.ParseCommandArgs(cmd)); err == nil {
 			t.Errorf("%q was started", cmd)
 		}

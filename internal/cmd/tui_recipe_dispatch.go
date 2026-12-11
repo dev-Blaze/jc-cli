@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/config"
@@ -88,8 +87,7 @@ func recipeStepEnv(environ []string, sess *session.Session) []string {
 // child process of the current binary, run with an argument vector (never a
 // shell string), an explicit --org for the session profile and a pinned
 // environment. Nothing here reads or writes process-global viper state while
-// the TUI runs: the command tree used to canonicalize a step is built once,
-// here, before the program starts, and the identity inputs are read once.
+// the TUI runs; the identity inputs are read once, when the runner is built.
 func newTUIRecipeRunner(sess *session.Session) screen.RecipeStepStarter {
 	if sess == nil { // fail closed: the policy has nothing to authorize against
 		return func(_ context.Context, args []string) (func() (string, error), error) {
@@ -99,8 +97,6 @@ func newTUIRecipeRunner(sess *session.Session) screen.RecipeStepStarter {
 			return nil, errors.New("recipe steps blocked: no session")
 		}
 	}
-	root := NewRootCmd()
-	var findMu sync.Mutex // cobra's Find merges flag sets, so it is not safe to share
 	var pin []string
 	if p := sess.Profile(); p != "" && config.ProfileExists(p) {
 		pin = []string{"--org", p}
@@ -110,19 +106,12 @@ func newTUIRecipeRunner(sess *session.Session) screen.RecipeStepStarter {
 		if ctx.Err() != nil {
 			return nil, errors.New("recipe cancelled")
 		}
-		path, err := screen.RecipeStepPolicy(sess, args)
-		if err != nil {
+		// The policy resolves the literal tokens against the manifest of canonical
+		// command paths, so an alias or an abbreviated name is "not a recognized
+		// command". No cobra tree is built here: NewRootCmd rebinds process-global
+		// viper flags, which would change the TUI's own flag-derived settings.
+		if _, err := screen.RecipeStepPolicy(sess, args); err != nil {
 			return nil, err
-		}
-		findMu.Lock()
-		c, _, ferr := root.Find(args)
-		resolved := ""
-		if ferr == nil && c != nil {
-			resolved = c.CommandPath()
-		}
-		findMu.Unlock()
-		if resolved != path {
-			return nil, fmt.Errorf("recipe step does not resolve to %s", path)
 		}
 		if sess.Profile() == "" {
 			return nil, errors.New("recipe steps blocked: no profile is attached to this session")
