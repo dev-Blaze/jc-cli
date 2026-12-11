@@ -64,6 +64,7 @@ func TestT58TablePickerFilterThenBrowse(t *testing.T) {
 		t.Fatalf("j should move once browsing again, at %q", n)
 	}
 	d.Key("q")
+	d.Settle()
 	if !d.Quit() {
 		t.Fatal("q should quit outside the filter")
 	}
