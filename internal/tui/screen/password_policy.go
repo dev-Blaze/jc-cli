@@ -386,6 +386,9 @@ func (s *PasswordPolicyScreen) review() tea.Cmd {
 	for _, c := range s.changedFields() {
 		labels = append(labels, "Change: "+c)
 	}
+	if s.orgName != "" {
+		labels = append([]string{"Organization: " + safe(s.orgName)}, labels...)
+	}
 	plan.AlsoShow(labels...)
 	s.confirm = component.NewConfirm(s.session, plan, func(a session.Action) { s.approved = &a })
 	s.stage = ppStageConfirm
