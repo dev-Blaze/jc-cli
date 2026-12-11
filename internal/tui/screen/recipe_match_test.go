@@ -8,7 +8,6 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func matchSession(role string, extra map[string]string) *session.Session {
@@ -38,7 +37,7 @@ func runRecipeScreen(t *testing.T, rec *recipe.Recipe, params map[string]string,
 	s.SetSession(sess)
 	t.Cleanup(s.Dispose)
 	s.Init()
-	s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	confirmRecipeRun(s)
 	if s.pipeReader != nil {
 		done := make(chan struct{})
 		go func() {
@@ -94,8 +93,9 @@ func TestRecipeCapturedStepsRunFully_OnboardUser(t *testing.T) {
 		t.Fatalf("dispatched %q, want %q (err %q)", got, want, s.err)
 	}
 	// The plan shows the capture as a slot, not as <no value>.
-	if strings.Contains(s.planText, "<no value>") || !strings.Contains(s.planText, "--user {user_id}") {
-		t.Fatalf("plan text:\n%s", s.planText)
+	plan := strings.Join(s.reviewLines(), "\n")
+	if strings.Contains(plan, "<no value>") || !strings.Contains(plan, "--user {user_id}") {
+		t.Fatalf("plan text:\n%s", plan)
 	}
 }
 

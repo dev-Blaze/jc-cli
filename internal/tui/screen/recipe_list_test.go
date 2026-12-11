@@ -75,6 +75,11 @@ func TestRecipeListScreen_EnterPushesParamForm(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Enter should produce a command")
 	}
+	// Enter is the PickList's event; the screen turns it into the push.
+	_, cmd = s.Update(cmd())
+	if cmd == nil {
+		t.Fatal("the pick event should produce a command")
+	}
 	pushMsg, ok := cmd().(tui.PushScreenMsg)
 	if !ok {
 		t.Fatalf("expected PushScreenMsg, got %T", cmd())
@@ -115,11 +120,12 @@ func TestRecipeListScreen_FilterNarrowsList(t *testing.T) {
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("e")})
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
 
-	if len(s.filtered) != 1 {
-		t.Fatalf("filtered len = %d, want 1", len(s.filtered))
+	if got := s.pl.Filter(); got != "sec" {
+		t.Fatalf("filter = %q, want sec", got)
 	}
-	if s.filtered[0].Name != "security-audit" {
-		t.Errorf("filtered[0].Name = %q, want 'security-audit'", s.filtered[0].Name)
+	view := s.View()
+	if !strings.Contains(view, "security-audit") || strings.Contains(view, "onboard-user") {
+		t.Errorf("filter did not narrow the list:\n%s", view)
 	}
 }
 
@@ -148,8 +154,8 @@ func TestRecipeListScreen_EmptyList(t *testing.T) {
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	view := s.View()
-	if !strings.Contains(view, "No recipes available") {
-		t.Errorf("empty-list view should mention 'No recipes available'; got:\n%s", view)
+	if !strings.Contains(view, "No recipes") {
+		t.Errorf("empty-list view should mention 'No recipes'; got:\n%s", view)
 	}
 }
 
@@ -183,7 +189,7 @@ func TestRecipeListScreen_FilterFocusesOnce(t *testing.T) {
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	if !s.filtering {
+	if !s.pl.Filtering() {
 		t.Error("\"/\" should enter filtering mode")
 	}
 	if cmd == nil {

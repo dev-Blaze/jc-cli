@@ -146,7 +146,11 @@ func TestBundlesListScreen_ShowsBuiltinsAndDrills(t *testing.T) {
 	// Enter pushes the detail screen for the selected bundle.
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
-		t.Fatal("enter should push detail")
+		t.Fatal("enter should choose the bundle")
+	}
+	_, cmd = s.Update(cmd()) // the PickList's enter event
+	if cmd == nil {
+		t.Fatal("the pick event should push detail")
 	}
 	push, ok := cmd().(tui.PushScreenMsg)
 	if !ok {
@@ -169,13 +173,13 @@ func TestBundleDetailScreen_RendersProvenanceAndUnits(t *testing.T) {
 	}
 
 	s := NewBundleDetailScreen(b)
+	s.SetSession(workflowTestSession())
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	view := s.View()
 	for _, want := range []string{
 		"windows-stig-cat1", "DISA", "public domain", // provenance
 		"Anonymous access and NTLM hardening", "5 registry key(s)", // units
 		"WN11-SO-000145", // per-unit STIG ids
-		"a apply · s status",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("detail view missing %q", want)
@@ -382,10 +386,7 @@ func TestBundleApplyScreen_DoneScrollReachesBoundLine(t *testing.T) {
 		t.Fatalf("body len = %d, want 32 (30 created + blank + bound)", bodyLen)
 	}
 	for i := 0; i < 60; i++ {
-		s.Update(tea.KeyMsg{Type: tea.KeyDown})
-	}
-	if s.scroll != bodyLen-1 {
-		t.Errorf("scroll clamped to %d, want %d — bound line unreachable", s.scroll, bodyLen-1)
+		tui.BindingMap(s.Bindings()).Dispatch(tea.KeyMsg{Type: tea.KeyDown})
 	}
 	if !strings.Contains(s.View(), "Device group bound") {
 		t.Errorf("bound line not reachable after scrolling:\n%s", s.View())

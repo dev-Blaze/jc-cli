@@ -469,14 +469,14 @@ func TestRecipeListScreen_TextInputActiveCoversConfirmPrompt(t *testing.T) {
 	if s.confirmPrompt == "" {
 		t.Fatal("e on builtin should set confirm prompt (test setup precondition)")
 	}
-	if !s.TextInputActive() {
-		t.Error("TextInputActive must return true while confirm prompt is visible so global 'q' is suppressed")
+	if !s.Confirming() {
+		t.Error("Confirming must be true while the prompt is visible so global 'q' is suppressed")
 	}
 
 	// Dismiss with anything-but-y.
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
-	if s.TextInputActive() {
-		t.Error("TextInputActive should return false after the prompt is dismissed")
+	if s.Confirming() {
+		t.Error("Confirming should be false after the prompt is dismissed")
 	}
 }
 

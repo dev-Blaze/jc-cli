@@ -8,7 +8,6 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func recipePolicySession(role string) *session.Session {
@@ -83,7 +82,7 @@ func TestRecipeRunFlagPolicyEndToEnd(t *testing.T) {
 				t.Fatalf("%q: not refused at Init: err=%q", tc.cmd, s.err)
 			}
 		}
-		s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		confirmRecipeRun(s)
 		if s.pipeReader == nil {
 			s.Dispose()
 			RecipeDispatcher = orig
@@ -116,7 +115,6 @@ func TestRecipeDisposeDoesNotBlock(t *testing.T) {
 	s.SetSession(recipePolicySession(""))
 	s.Init()
 	entered, never, execDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	defer close(never)
 	var calls atomic.Int32
 	dispatch := s.guardDispatcher(func([]string) (string, error) {
 		calls.Add(1)
@@ -133,10 +131,18 @@ func TestRecipeDisposeDoesNotBlock(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Dispose blocked on an in-flight step")
 	}
+	// The step in flight is not recalled: the executor (and the write lease it
+	// holds) lives until that step returns, and then starts nothing more.
+	select {
+	case <-execDone:
+		t.Fatal("executor returned while its step was still running")
+	case <-time.After(20 * time.Millisecond):
+	}
+	never <- struct{}{}
 	select {
 	case <-execDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("executor did not stop after Dispose")
+		t.Fatal("executor did not stop once the in-flight step returned")
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("calls = %d, want 1", calls.Load())

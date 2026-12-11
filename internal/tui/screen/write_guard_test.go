@@ -384,7 +384,9 @@ func guardRecipeRig(t *testing.T) *guardRig {
 	r.plan = func() { s.Init() }
 	r.edit = func() { rec.Steps[0].Command = "users delete mallory" }
 	r.cancel = func() { guardFire(s, "esc"); s.Dispose() } // popped and disposed; a stale Enter must still do nothing
-	r.confirm = func() tea.Cmd { guardFire(s, "enter"); return nil }
+	// T-5.3: the run needs the explicit NewConfirm decision (typed phrase if the
+	// class demands one, then lowercase y); Enter alone only opens it.
+	r.confirm = func() tea.Cmd { return confirmRecipeRun(s) }
 	r.run = func(tea.Cmd) { drain() }
 	return r
 }

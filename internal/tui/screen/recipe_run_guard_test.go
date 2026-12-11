@@ -7,7 +7,6 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func TestRecipeRunConfirmationAndPolicy(t *testing.T) {
@@ -28,9 +27,9 @@ func TestRecipeRunConfirmationAndPolicy(t *testing.T) {
 			s.SetSession(session.New(session.Options{Profile: "test", Role: tc.role, Lookup: func(string) (string, bool) { return "destructive", true }}))
 			s.Init()
 			if tc.confirm {
-				s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+				confirmRecipeRun(s)
 			}
-			if tc.want == 1 {
+			if tc.want == 1 && s.pipeReader != nil {
 				// Drain the progress pipe, which deliberately blocks the executor.
 				for {
 					_, err := s.pipeReader.ReadString('\n')

@@ -200,25 +200,25 @@ func TestRecipeRunScreen_ScrollOffsetJKMoves(t *testing.T) {
 		},
 	})
 
-	initial := s.scrollOffset
+	initial := s.pg.off
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	if s.scrollOffset != initial+1 {
-		t.Errorf("after j, scrollOffset = %d, want %d", s.scrollOffset, initial+1)
+	if s.pg.off != initial+1 {
+		t.Errorf("after j, scrollOffset = %d, want %d", s.pg.off, initial+1)
 	}
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
-	if s.scrollOffset != initial {
-		t.Errorf("after k, scrollOffset = %d, want %d", s.scrollOffset, initial)
+	if s.pg.off != initial {
+		t.Errorf("after k, scrollOffset = %d, want %d", s.pg.off, initial)
 	}
 	// Scroll to bottom with G, then ensure offset is clamped (View calls clampScroll).
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
 	_ = s.View() // triggers clampScroll
-	if s.scrollOffset > 50 {
-		t.Errorf("scrollOffset after G+View should be clamped; got %d", s.scrollOffset)
+	if s.pg.off > 50 {
+		t.Errorf("scrollOffset after G+View should be clamped; got %d", s.pg.off)
 	}
 	// Back to top with g.
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("g")})
-	if s.scrollOffset != 0 {
-		t.Errorf("after g, scrollOffset = %d, want 0", s.scrollOffset)
+	if s.pg.off != 0 {
+		t.Errorf("after g, scrollOffset = %d, want 0", s.pg.off)
 	}
 }
 
