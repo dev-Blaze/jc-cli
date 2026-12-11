@@ -339,6 +339,10 @@ func (f *InsightsFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		f.frame++
 		return f, cmd
 
+	case tea.MouseMsg:
+		f.mouse(msg)
+		return f, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(f.Bindings()).Dispatch(msg); ok {
 			return f, cmd
@@ -774,12 +778,37 @@ func (f *InsightsFormScreen) fitTable(above ...int) {
 	}
 }
 
-func (f *InsightsFormScreen) viewResults() string {
+// resultLines are the lines drawn above the results body.
+func (f *InsightsFormScreen) resultLines() []string {
 	lines := append(f.contextLines(), f.statusLine())
 	lines = append(lines, f.followLines()...)
 	if l := f.pageErrLine(); l != "" {
 		lines = append(lines, l)
 	}
+	return lines
+}
+
+// mouse is the wheel and left press on the results table. Like every list it
+// only moves the focused row: opening an event stays on enter.
+func (f *InsightsFormScreen) mouse(m tea.MouseMsg) {
+	if !f.submitted || m.Action != tea.MouseActionPress || f.width <= 0 || f.height <= 0 || len(f.table.Rows) == 0 {
+		return
+	}
+	top := len(f.resultLines())
+	f.table.Width = f.width
+	f.fitTable(top)
+	switch m.Button {
+	case tea.MouseButtonWheelUp:
+		f.table.MoveCursor(-tui.MouseWheelStep)
+	case tea.MouseButtonWheelDown:
+		f.table.MoveCursor(tui.MouseWheelStep)
+	case tea.MouseButtonLeft:
+		f.table.SelectAt(m.X, m.Y-top)
+	}
+}
+
+func (f *InsightsFormScreen) viewResults() string {
+	lines := f.resultLines()
 	w, h := f.width, f.height
 	if w <= 0 || h <= 0 { // not sized yet
 		return strings.Join(lines, "\n") + "\n" + f.table.View()

@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/bundle"
 	"github.com/TheJumpCloud/jc-cli/internal/recipe"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -247,5 +249,76 @@ func TestT62PickerScreensMouseNeverOpens(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func t62Insights(t *testing.T) *InsightsFormScreen {
+	t.Helper()
+	f := NewInsightsFormScreen(testInsightsEntry())
+	f.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
+	f.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	var data []json.RawMessage
+	for i := 0; i < 40; i++ {
+		data = append(data, json.RawMessage(fmt.Sprintf(`{"id":"evt%03d","timestamp":"2024-06-01T12:%02d:00Z","event_type":"user_login","service":"sso"}`, i, i)))
+	}
+	f.Update(fetch.InsightsResultMsg{ResourceKey: "insights", Data: data, Generation: f.generation})
+	if !f.submitted {
+		t.Fatal("not showing results")
+	}
+	return f
+}
+
+func t62InsightsSel(f *InsightsFormScreen) string {
+	var m map[string]any
+	_ = json.Unmarshal(f.table.SelectedRow(), &m)
+	s, _ := m["timestamp"].(string) // the id column is not shown; the minute is unique per row
+	return s
+}
+
+func TestT62InsightsResultsWheelAndClickUseVisibleOffset(t *testing.T) {
+	f := t62Insights(t)
+	f.View()
+	for i := 0; i < 8; i++ {
+		if _, cmd := f.Update(t62Wheel(true)); cmd != nil {
+			t.Fatal("wheel returned a command")
+		}
+		f.View()
+	}
+	if f.table.Offset == 0 {
+		t.Fatalf("did not scroll: offset %d", f.table.Offset)
+	}
+	clicked := 0
+	for y, line := range t62Lines(f) {
+		before := t62InsightsSel(f)
+		if _, cmd := f.Update(t62Click(1, y)); cmd != nil {
+			t.Fatalf("click on %d returned a command", y)
+		}
+		f.View()
+		got := t62InsightsSel(f)
+		if strings.Contains(line, "user_login") {
+			clicked++
+			if !strings.Contains(line, got) {
+				t.Fatalf("clicked %q, focused %q", line, got)
+			}
+		} else if got != before {
+			t.Fatalf("clicked chrome %q and moved %q -> %q", line, before, got)
+		}
+	}
+	if clicked < 4 {
+		t.Fatalf("only %d clickable rows", clicked)
+	}
+}
+
+func TestT62InsightsFormStageIgnoresMouse(t *testing.T) {
+	f := NewInsightsFormScreen(testInsightsEntry())
+	f.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
+	focus := f.focusedField
+	for _, m := range []tea.MouseMsg{t62Wheel(true), t62Click(3, 3)} {
+		if _, cmd := f.Update(m); cmd != nil {
+			t.Fatal("returned a command")
+		}
+	}
+	if f.focusedField != focus || f.submitted {
+		t.Fatal("the pointer changed the form")
 	}
 }

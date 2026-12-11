@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 func TestT62PickListWheelAndClickOnScrolledList(t *testing.T) {
@@ -110,5 +112,15 @@ func TestT62TableSelectAtUsesOffset(t *testing.T) {
 	}
 	if tb.SelectAt(0, 2+5) || tb.SelectAt(30, 2) {
 		t.Fatal("selected below the visible rows or past the width")
+	}
+}
+
+func TestT62LoadingIsStaticInPlainMode(t *testing.T) {
+	style.SetPlain(true)
+	t.Cleanup(func() { style.SetPlain(false) })
+	a := Loading{Width: 40, Height: 6, Noun: "users", Frame: 0}.View()
+	b := Loading{Width: 40, Height: 6, Noun: "users", Frame: 5}.View()
+	if a != b || !strings.Contains(a, "Loading users") {
+		t.Fatalf("plain loading animates or lost its text:\n%s\n---\n%s", a, b)
 	}
 }

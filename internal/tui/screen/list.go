@@ -86,9 +86,6 @@ func (l *ListScreen) SetSession(s *session.Session) {
 func NewListScreen(entry tui.ResourceEntry) *ListScreen {
 	s := spinner.New()
 	s.Spinner = style.PlainSpinner(spinner.Dot)
-	if style.Plain() {
-		s.Spinner = spinner.Spinner{Frames: []string{"*"}, FPS: spinner.Dot.FPS} // one static frame: nothing to animate or announce
-	}
 	s.Style = style.Spinner
 
 	columns := entry.Schema.DefaultFields
