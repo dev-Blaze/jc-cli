@@ -37,6 +37,7 @@ func t62Env(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("JC_TUI_ASCII", "") // expected title uses the Unicode separator
 	viper.Reset()
 	t.Cleanup(func() { viper.Reset(); tuiTerminal.Store(nil); tuiProgram.Store(nil) })
 }

@@ -45,6 +45,7 @@ func t62App(t *testing.T, scr Screen, o TerminalOptions) (*App, *Terminal, *t62S
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("JC_TUI_ASCII", "") // the expected titles use the Unicode separator
 	sent := &t62Sent{}
 	a := NewApp(scr, session.New(session.Options{Profile: "prod"}))
 	o.Send, o.Go = sent.send, func(f func()) { f() }
@@ -82,6 +83,7 @@ func TestTerminalTitleInjectionStripped(t *testing.T) {
 }
 
 func TestTerminalTitleAsciiAndPlain(t *testing.T) {
+	t.Setenv("JC_TUI_ASCII", "")
 	style.SetPlain(true)
 	t.Cleanup(func() { style.SetPlain(false) })
 	if got := WindowTitle("prod", "Users"); got != "jc - prod - Users" {

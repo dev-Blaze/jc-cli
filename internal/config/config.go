@@ -492,10 +492,6 @@ func coerceValue(key, value string) interface{} {
 // selection). Off by default: capture stops the terminal's own text selection.
 func TUIMouse() bool { return viper.GetBool("tui.mouse") }
 
-// TUIPlain reports whether the TUI runs in plain mode: no colour, ASCII glyphs
-// and no spinners.
-func TUIPlain() bool { return viper.GetBool("tui.plain") }
-
 // MCPRateLimit returns the configured MCP rate limit (calls/minute).
 func MCPRateLimit() int {
 	return viper.GetInt("mcp.rate_limit")

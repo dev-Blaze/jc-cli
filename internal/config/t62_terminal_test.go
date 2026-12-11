@@ -10,7 +10,7 @@ func TestT62TUIMouseAndPlainSettings(t *testing.T) {
 	viper.Reset()
 	t.Cleanup(viper.Reset)
 	setDefaults()
-	if TUIMouse() || TUIPlain() {
+	if TUIMouse() || viper.GetBool("tui.plain") {
 		t.Fatal("mouse capture and plain mode must default to off")
 	}
 	for _, k := range []string{"tui.mouse", "tui.plain"} {
@@ -25,7 +25,7 @@ func TestT62TUIMouseAndPlainSettings(t *testing.T) {
 	}
 	viper.Set("tui.mouse", true)
 	viper.Set("tui.plain", true)
-	if !TUIMouse() || !TUIPlain() {
+	if !TUIMouse() || !viper.GetBool("tui.plain") {
 		t.Fatal("settings not read back")
 	}
 }
