@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
@@ -16,176 +19,415 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Time range presets for the insights form.
+// Time range presets for the insights form; one more choice, "custom", follows.
 var insightsTimeRangePresets = []string{"1h", "6h", "24h", "7d", "30d"}
 
-// InsightsFormScreen provides a form for querying Directory Insights events.
+const (
+	// insightsPageSize is one page of results; "n" loads another, up to
+	// insightsMaxRows. Beyond that the screen says more exist.
+	insightsPageSize = 100
+	insightsMaxRows  = 1000
+)
+
+// Form fields. The visual order is service, time, [start, end], event type.
+const (
+	fService = iota
+	fTime
+	fEvent
+	fFrom
+	fTo
+)
+
+type insightsReqKind uint8
+
+const (
+	reqRun    insightsReqKind = iota // a user-started query
+	reqMore                          // a bigger page of the same query
+	reqFollow                        // a follow-mode poll
+)
+
+// insightsReq is the one outstanding query. A result is applied only when it
+// answers this request's generation and the epoch it was issued under.
+type insightsReq struct {
+	gen    int64
+	kind   insightsReqKind
+	want   int    // rows wanted; the query asks for one more to learn if more exist
+	qEpoch uint64 // query epoch (changes when the result set is left or replaced)
+	fEpoch uint64 // follow epoch (changes on toggle, cover, reveal and new query)
+}
+
+// InsightsFormScreen queries Directory Insights events: a form, then results.
 type InsightsFormScreen struct {
-	entry        tui.ResourceEntry
+	entry   tui.ResourceEntry
+	session *session.Session
+
+	// Requested scope (see InsightsScope). scopeErr set means the destination's
+	// scope did not parse: the screen refuses to query rather than run unfiltered.
+	scope    InsightsScope
+	scopeErr string
+	runOnce  bool // run the prefilled query when the screen starts
+
 	serviceIdx   int
-	timeRangeIdx int
+	timeRangeIdx int // index into presets; len(presets) is "custom"
 	eventType    textinput.Model
-	focusedField int // 0=service, 1=timeRange, 2=eventType
-	fetcher      *fetch.Fetcher
-	table        component.Table
-	spinner      spinner.Model
-	generation   int64
-	loading      bool
-	err          string
-	submitted    bool
-	width        int
-	height       int
+	fromInput    textinput.Model
+	toInput      textinput.Model
+	focusedField int
+	suggest      []string
+	suggestIdx   int
+	formErrs     []string
+
+	fetcher    *fetch.Fetcher
+	fetcherSet bool
+	table      component.Table
+	spinner    spinner.Model
+	frame      int
+	ticking    bool
+	now        func() time.Time
+
+	// Results.
+	spec       insightsSpec
+	submitted  bool
+	loading    bool
+	err        error // the first query's failure
+	pageErr    error // a later page's failure; rows stay
+	more       bool  // older events exist beyond rows
+	fetchedAt  time.Time
+	startedAt  time.Time
+	generation int64
+	req        *insightsReq
+	qEpoch     uint64
+	fEpoch     uint64
+	seen       map[string]bool
+	follow     insightsFollow
+
+	covered, disposed bool
+	width, height     int
+	colsDirty         bool
+	visibleCols       int
 }
 
 // NewInsightsFormScreen creates an insights query form screen.
 func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
-	ti := textinput.New()
-	ti.Placeholder = "e.g. user_login (optional)"
-	ti.CharLimit = 128
-
-	s := spinner.New()
-	s.Spinner = spinner.Dot
-	s.Style = style.Spinner
+	input := func(placeholder string, limit int) textinput.Model {
+		ti := textinput.New()
+		ti.Placeholder = placeholder
+		ti.CharLimit = limit
+		return ti
+	}
+	sp := spinner.New()
+	sp.Spinner = style.Glyphs().Spinner
+	sp.Style = style.Spinner
 
 	return &InsightsFormScreen{
 		entry:        entry,
-		serviceIdx:   0, // "all"
 		timeRangeIdx: 2, // "24h"
-		eventType:    ti,
-		spinner:      s,
+		eventType:    input("e.g. user_login (optional)", 128),
+		fromInput:    input("6h, 2024-01-15 or RFC 3339", 40),
+		toInput:      input("empty = now", 40),
+		spinner:      sp,
 		fetcher:      fetch.NewFetcher(),
 		table:        component.Table{Columns: insightsDefaultFields},
+		now:          func() time.Time { return api.InsightsNowFunc() },
+		seen:         map[string]bool{},
 	}
+}
+
+// NewInsightsFormScreenForDestination opens the form with a destination's
+// InsightsScope applied: the object (user or device) is fixed, and the service,
+// time range and event type are prefilled. A valid scope runs at once so the
+// events are on screen; one that does not parse runs nothing.
+func NewInsightsFormScreenForDestination(entry tui.ResourceEntry, dest session.Destination) *InsightsFormScreen {
+	f := NewInsightsFormScreen(entry)
+	f.applyScope(dest.InsightsScope)
+	return f
+}
+
+func (f *InsightsFormScreen) applyScope(raw string) {
+	sc, err := ParseInsightsScope(raw)
+	if err != nil {
+		f.scopeErr = err.Error()
+		return
+	}
+	if sc.Empty() {
+		return
+	}
+	f.scope = sc
+	f.runOnce = true
+	for i, s := range api.ValidInsightsServices {
+		if s == sc.Service {
+			f.serviceIdx = i
+		}
+	}
+	if sc.Last != "" {
+		f.timeRangeIdx = len(insightsTimeRangePresets)
+		for i, p := range insightsTimeRangePresets {
+			if p == sc.Last {
+				f.timeRangeIdx = i
+			}
+		}
+		if f.custom() {
+			f.fromInput.SetValue(sc.Last)
+		}
+	}
+	f.eventType.SetValue(sc.Event)
 }
 
 // insightsDefaultFields are the default columns for insights results.
 var insightsDefaultFields = []string{"timestamp", "event_type", "initiated_by", "client_ip", "success"}
 
-// TextInputActive reports whether the insights form has active text input.
-func (f *InsightsFormScreen) TextInputActive() bool {
-	return f.focusedField == 2 // eventType text input
-}
-
 // SetFetcher allows injecting a custom fetcher (for tests).
 func (f *InsightsFormScreen) SetFetcher(ft *fetch.Fetcher) {
-	f.fetcher = ft
+	f.fetcher, f.fetcherSet = ft, true
+}
+
+// SetSession attaches the session; its fetcher is used unless one was injected.
+func (f *InsightsFormScreen) SetSession(s *session.Session) {
+	f.session = s
+	if s != nil && s.Fetcher() != nil && !f.fetcherSet {
+		f.fetcher = s.Fetcher()
+	}
 }
 
 func (f *InsightsFormScreen) Title() string { return "Directory Insights" }
 
-func (f *InsightsFormScreen) Init() tea.Cmd { return nil }
+func (f *InsightsFormScreen) Init() tea.Cmd {
+	if f.runOnce {
+		f.runOnce = false
+		return f.submitQuery()
+	}
+	return nil
+}
+
+// Busy lights the header while a query is in flight. Both are reads, so leaving
+// only drops the answer (SafeToLeave).
+func (f *InsightsFormScreen) Busy() bool {
+	return f.loading || (f.req != nil && f.req.kind == reqFollow && f.req.fEpoch == f.fEpoch)
+}
+
+// SafeToLeave: nothing here is written; a leave discards the pending answer.
+func (f *InsightsFormScreen) SafeToLeave() bool { return true }
+
+// Dirty: query fields are cheap to re-enter, so they never block leaving.
+func (f *InsightsFormScreen) Dirty() bool { return false }
+
+// TextInputActive reports whether a form text field owns the keyboard.
+func (f *InsightsFormScreen) TextInputActive() bool { return !f.submitted && f.textField(f.focusedField) }
+
+func (f *InsightsFormScreen) textField(id int) bool {
+	return id == fEvent || id == fFrom || id == fTo
+}
+
+func (f *InsightsFormScreen) custom() bool { return f.timeRangeIdx >= len(insightsTimeRangePresets) }
+
+func (f *InsightsFormScreen) order() []int {
+	o := []int{fService, fTime}
+	if f.custom() {
+		o = append(o, fFrom, fTo)
+	}
+	return append(o, fEvent)
+}
+
+func (f *InsightsFormScreen) inputOf(id int) *textinput.Model {
+	switch id {
+	case fFrom:
+		return &f.fromInput
+	case fTo:
+		return &f.toInput
+	}
+	return &f.eventType
+}
+
+// focus moves the form focus; only text fields take the cursor.
+func (f *InsightsFormScreen) focus(id int) {
+	f.eventType.Blur()
+	f.fromInput.Blur()
+	f.toInput.Blur()
+	f.focusedField = id
+	if f.textField(id) {
+		f.inputOf(id).Focus()
+	}
+	f.refreshSuggest()
+}
+
+func (f *InsightsFormScreen) moveFocus(delta int) {
+	o := f.order()
+	at := 0
+	for i, id := range o {
+		if id == f.focusedField {
+			at = i
+		}
+	}
+	f.focus(o[(at+delta+len(o))%len(o)])
+}
+
+func (f *InsightsFormScreen) refreshSuggest() {
+	f.suggest, f.suggestIdx = nil, 0
+	if f.focusedField != fEvent {
+		return
+	}
+	typed := strings.TrimSpace(f.eventType.Value())
+	s := insightsEventSuggestions(api.ValidInsightsServices[f.serviceIdx], typed, 4)
+	if len(s) == 1 && strings.EqualFold(s[0], typed) {
+		s = nil // already typed in full
+	}
+	f.suggest = s
+}
+
+func (f *InsightsFormScreen) cycleField(delta int) {
+	switch f.focusedField {
+	case fService:
+		n := len(api.ValidInsightsServices)
+		f.serviceIdx = (f.serviceIdx + delta + n) % n
+	case fTime:
+		n := len(insightsTimeRangePresets) + 1
+		f.timeRangeIdx = (f.timeRangeIdx + delta + n) % n
+	}
+}
 
 func (f *InsightsFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		f.width = msg.Width
-		f.height = msg.Height
+		f.width, f.height = msg.Width, msg.Height
 		f.table.Width = msg.Width
-		f.table.Height = msg.Height - 12
+		f.colsDirty = true
+		w := max(10, msg.Width-20)
+		f.eventType.Width, f.fromInput.Width, f.toInput.Width = w, w, w
 		return f, nil
 
 	case fetch.InsightsResultMsg:
-		if msg.Generation != f.generation {
-			return f, nil
-		}
-		f.loading = false
-		if msg.Err != nil {
-			f.err = msg.Err.Error()
-			return f, nil
-		}
-		f.table.Rows = msg.Data
-		f.table.Cursor = 0
-		f.table.Offset = 0
-		return f, nil
+		return f, f.onResult(msg)
+
+	case insightsFollowTickMsg:
+		return f, f.onFollowTick(msg)
 
 	case spinner.TickMsg:
-		if f.loading {
-			var cmd tea.Cmd
-			f.spinner, cmd = f.spinner.Update(msg)
-			return f, cmd
-		}
-		return f, nil
-
-	case tea.KeyMsg:
-		// In results mode.
-		if f.submitted && !f.loading {
-			switch {
-			case key.Matches(msg, tui.GlobalKeyMap.Back):
-				f.submitted = false
-				f.err = ""
-				return f, nil
-			case key.Matches(msg, tui.ListKeyMap.Refresh):
-				return f, f.submitQuery()
-			case key.Matches(msg, tui.NavKeyMap.Enter):
-				row := f.table.SelectedRow()
-				if row != nil {
-					return f, pushEventDetail(row)
-				}
-			case key.Matches(msg, tui.NavKeyMap.Up):
-				f.table.MoveCursor(-1)
-			case key.Matches(msg, tui.NavKeyMap.Down):
-				f.table.MoveCursor(1)
-			case key.Matches(msg, tui.NavKeyMap.Top):
-				f.table.GoToTop()
-			case key.Matches(msg, tui.NavKeyMap.Bottom):
-				f.table.GoToBottom()
-			}
+		if !f.loading {
+			f.ticking = false
 			return f, nil
 		}
+		var cmd tea.Cmd
+		f.spinner, cmd = f.spinner.Update(msg)
+		f.frame++
+		return f, cmd
 
-		// In form mode.
-		if f.focusedField == 2 { // eventType text input has focus
-			switch msg.String() {
-			case "esc":
-				f.eventType.Blur()
-				f.focusedField = 0
-				return f, nil
-			case "enter":
-				f.eventType.Blur()
-				return f, f.submitQuery()
-			case "tab", "up":
-				f.eventType.Blur()
-				f.focusedField = 1
-				return f, nil
-			case "shift+tab", "down":
-				f.eventType.Blur()
-				f.focusedField = 0
-				return f, nil
-			default:
-				var cmd tea.Cmd
-				f.eventType, cmd = f.eventType.Update(msg)
-				return f, cmd
-			}
+	case tea.KeyMsg:
+		if cmd, ok := tui.BindingMap(f.Bindings()).Dispatch(msg); ok {
+			return f, cmd
 		}
-
-		switch {
-		case key.Matches(msg, tui.GlobalKeyMap.Back):
-			return f, func() tea.Msg { return tui.PopScreenMsg{} }
-
-		case key.Matches(msg, tui.NavKeyMap.Enter):
-			return f, f.submitQuery()
-
-		case msg.String() == "left", msg.String() == "h":
-			f.cycleField(-1)
-
-		case msg.String() == "right", msg.String() == "l":
-			f.cycleField(1)
-
-		case key.Matches(msg, tui.NavKeyMap.Up), msg.String() == "k":
-			f.moveFocus(-1)
-
-		case key.Matches(msg, tui.NavKeyMap.Down), msg.String() == "j":
-			f.moveFocus(1)
-
-		case msg.String() == "tab":
-			f.moveFocus(1)
-
-		case msg.String() == "shift+tab":
-			f.moveFocus(-1)
+		if !f.submitted && f.textField(f.focusedField) {
+			in := f.inputOf(f.focusedField)
+			var cmd tea.Cmd
+			*in, cmd = in.Update(msg)
+			f.refreshSuggest()
+			return f, cmd
 		}
 	}
-
 	return f, nil
+}
+
+// Bindings are the actions for the current mode; footer, help and dispatch
+// all read this one list.
+func (f *InsightsFormScreen) Bindings() []binding.Binding {
+	switch {
+	case f.submitted:
+		return f.resultBindings()
+	case f.textField(f.focusedField):
+		return f.textBindings()
+	}
+	return f.fieldBindings()
+}
+
+func (f *InsightsFormScreen) fieldBindings() []binding.Binding {
+	cycle := func(d int) func() tea.Cmd { return func() tea.Cmd { f.cycleField(d); return nil } }
+	move := func(d int) func() tea.Cmd { return func() tea.Cmd { f.moveFocus(d); return nil } }
+	return []binding.Binding{
+		adv(groupAct, 90, "enter", "run query", []string{"enter"}, f.submitQuery, nil),
+		adv(groupAct, 80, "h/l", "change", []string{"l", "right"}, cycle(1), nil),
+		hid(cycle(-1), nil, "h", "left"),
+		adv(groupNav, 70, "j/k", "field", []string{"j", "down", "tab"}, move(1), nil),
+		hid(move(-1), nil, "k", "up", "shift+tab"),
+		adv(groupNav, 60, "esc", "back", []string{"esc"}, popCmd, nil),
+	}
+}
+
+func (f *InsightsFormScreen) textBindings() []binding.Binding {
+	move := func(d int) func() tea.Cmd { return func() tea.Cmd { f.moveFocus(d); return nil } }
+	suggesting := func() bool { return f.focusedField == fEvent && len(f.suggest) > 0 }
+	pick := func(d int) func() tea.Cmd {
+		return func() tea.Cmd {
+			f.suggestIdx = (f.suggestIdx + d + len(f.suggest)) % len(f.suggest)
+			return nil
+		}
+	}
+	complete := func() bool {
+		return suggesting() && !strings.EqualFold(f.suggest[f.suggestIdx], strings.TrimSpace(f.eventType.Value()))
+	}
+	return []binding.Binding{
+		adv(groupAct, 90, "enter", "run query", []string{"enter"}, f.submitQuery, nil),
+		adv(groupAct, 80, "esc", "done", []string{"esc"}, func() tea.Cmd { f.focus(fService); return nil }, nil),
+		adv(groupAct, 75, "tab", "complete", []string{"tab"}, func() tea.Cmd {
+			f.eventType.SetValue(f.suggest[f.suggestIdx])
+			f.eventType.CursorEnd()
+			f.refreshSuggest()
+			return nil
+		}, complete),
+		adv(groupNav, 70, "tab", "next field", []string{"tab"}, move(1), func() bool { return !complete() }),
+		adv(groupNav, 65, "down", "suggest", []string{"down"}, pick(1), suggesting),
+		hid(pick(-1), suggesting, "up"),
+		hid(move(1), func() bool { return !suggesting() }, "down"),
+		hid(move(-1), func() bool { return !suggesting() }, "up"),
+		hid(move(-1), nil, "shift+tab"),
+	}
+}
+
+func (f *InsightsFormScreen) resultBindings() []binding.Binding {
+	rows := func() bool { return len(f.table.Rows) > 0 }
+	loadingMore := f.loading && rows()
+	firstLoad := f.loading && !rows()
+	idle := func() bool { return !f.loading }
+	followDesc := "follow"
+	if f.follow.on {
+		followDesc = "stop follow"
+	}
+	nav := func(d int) func() tea.Cmd { return func() tea.Cmd { f.table.MoveCursor(d); return nil } }
+	cols := func(d int) func() tea.Cmd {
+		return func() tea.Cmd { f.table.ScrollHorizontal(d); f.colsDirty = true; return nil }
+	}
+	return []binding.Binding{
+		adv(groupNav, 95, "esc", "cancel load", []string{"esc"}, f.cancelMore, func() bool { return loadingMore }),
+		adv(groupNav, 95, "esc", "cancel", []string{"esc"}, f.leaveResults, func() bool { return firstLoad }),
+		adv(groupNav, 60, "esc", "back", []string{"esc"}, f.leaveResults, idle),
+		adv(groupNav, 90, "enter", "open", []string{"enter"}, f.openEvent, rows),
+		adv(groupAct, 80, "f", followDesc, []string{"f"}, f.toggleFollow, func() bool { return idle() && f.err == nil }),
+		adv(groupAct, 75, "n", "more", []string{"n"}, f.loadMore, func() bool { return idle() && f.more && len(f.table.Rows) < insightsMaxRows }),
+		adv(groupAct, 70, "r", "re-run", []string{"r"}, f.rerun, idle),
+		adv(groupNav, 50, "j/k", "scroll", []string{"j", "down"}, nav(1), rows),
+		hid(nav(-1), rows, "k", "up"),
+		hid(func() tea.Cmd { f.table.GoToTop(); return nil }, rows, "g", "home"),
+		hid(func() tea.Cmd { f.table.GoToBottom(); return nil }, rows, "G", "end"),
+		adv(groupNav, 40, "l", "cols", []string{"l", "right"}, cols(1), func() bool { return f.hiddenRight() > 0 }),
+		adv(groupNav, 39, "h", "cols back", []string{"h", "left"}, cols(-1), func() bool { return f.table.HorizontalOffset > 0 }),
+	}
+}
+
+func (f *InsightsFormScreen) hiddenRight() int {
+	if f.width <= 0 || len(f.table.Rows) == 0 {
+		return 0
+	}
+	if f.colsDirty || f.visibleCols == 0 {
+		f.fitTable()
+		f.visibleCols = f.table.VisibleColumns()
+		f.colsDirty = false
+	}
+	return max(0, len(f.table.Columns)-1-f.table.HorizontalOffset-(f.visibleCols-1))
+}
+
+func (f *InsightsFormScreen) openEvent() tea.Cmd {
+	if row := f.table.SelectedRow(); row != nil {
+		return pushEventDetail(row)
+	}
+	return nil
 }
 
 // pushEventDetail returns a cmd that pushes an EventDetailScreen for the given row.
@@ -195,186 +437,380 @@ func pushEventDetail(row json.RawMessage) tea.Cmd {
 	}
 }
 
-func (f *InsightsFormScreen) moveFocus(delta int) {
-	f.focusedField += delta
-	if f.focusedField < 0 {
-		f.focusedField = 2
+// buildSpec validates the form and freezes it into one query. Every problem is
+// reported together. A requested scope that cannot be honoured is an error.
+func (f *InsightsFormScreen) buildSpec() (insightsSpec, []string) {
+	if f.scopeErr != "" {
+		return insightsSpec{}, []string{f.scopeErr, "nothing was queried: not running without the requested scope"}
 	}
-	if f.focusedField > 2 {
-		f.focusedField = 0
+	var errs []string
+	preset := ""
+	if !f.custom() {
+		preset = insightsTimeRangePresets[f.timeRangeIdx]
 	}
-	if f.focusedField == 2 {
-		f.eventType.Focus()
-	} else {
-		f.eventType.Blur()
+	w, werrs := resolveInsightsWindow(preset, f.fromInput.Value(), f.toInput.Value(), f.now())
+	errs = append(errs, werrs...)
+	ev := strings.TrimSpace(f.eventType.Value())
+	if safe(ev) != ev {
+		errs = append(errs, "event type has control or invisible characters")
 	}
-}
-
-func (f *InsightsFormScreen) cycleField(delta int) {
-	switch f.focusedField {
-	case 0: // service
-		f.serviceIdx += delta
-		if f.serviceIdx < 0 {
-			f.serviceIdx = len(api.ValidInsightsServices) - 1
-		}
-		if f.serviceIdx >= len(api.ValidInsightsServices) {
-			f.serviceIdx = 0
-		}
-	case 1: // time range
-		f.timeRangeIdx += delta
-		if f.timeRangeIdx < 0 {
-			f.timeRangeIdx = len(insightsTimeRangePresets) - 1
-		}
-		if f.timeRangeIdx >= len(insightsTimeRangePresets) {
-			f.timeRangeIdx = 0
-		}
+	if len(errs) > 0 {
+		return insightsSpec{}, errs
 	}
+	obj := InsightsScope{User: f.scope.User, System: f.scope.System}
+	filter := obj.filter()
+	if ev != "" {
+		filter["event_type"] = ev
+	}
+	spec := insightsSpec{service: api.ValidInsightsServices[f.serviceIdx], window: w, filter: filter, scope: obj}
+	if err := spec.check(); err != nil {
+		return insightsSpec{}, []string{err.Error()}
+	}
+	return spec, nil
 }
 
 func (f *InsightsFormScreen) submitQuery() tea.Cmd {
-	service := api.ValidInsightsServices[f.serviceIdx]
-	timeRange := insightsTimeRangePresets[f.timeRangeIdx]
-
-	startTime, err := api.ParseTimeRange(timeRange)
-	if err != nil {
-		f.err = fmt.Sprintf("invalid time range: %v", err)
+	spec, errs := f.buildSpec()
+	if len(errs) > 0 {
+		f.formErrs = errs
 		return nil
 	}
+	f.formErrs = nil
+	f.spec = spec
+	f.resetResults()
+	f.follow = insightsFollow{}
+	f.submitted = true
+	return f.run(reqRun, insightsPageSize)
+}
 
-	query := api.InsightsQuery{
-		Service:   service,
-		StartTime: startTime.UTC().Format("2006-01-02T15:04:05Z"),
-		Sort:      "-timestamp",
+// rerun runs the same frozen query again; follow stays on if it was.
+func (f *InsightsFormScreen) rerun() tea.Cmd {
+	f.resetResults()
+	return f.run(reqRun, insightsPageSize)
+}
+
+func (f *InsightsFormScreen) loadMore() tea.Cmd {
+	f.pageErr = nil
+	return f.run(reqMore, min(insightsMaxRows, len(f.table.Rows)+insightsPageSize))
+}
+
+func (f *InsightsFormScreen) resetResults() {
+	f.table.Rows, f.table.Marks = nil, nil
+	f.table.Cursor, f.table.Offset, f.table.HorizontalOffset = 0, 0, 0
+	f.table.Revision++
+	f.err, f.pageErr, f.more = nil, nil, false
+	f.seen = map[string]bool{}
+	f.follow.clearData()
+	f.colsDirty = true
+}
+
+// run issues a user-started query (a first page or a bigger one). It asks for
+// one row beyond want: that extra row is how the screen knows more exist.
+func (f *InsightsFormScreen) run(kind insightsReqKind, want int) tea.Cmd {
+	f.qEpoch++
+	f.fEpoch++ // an in-flight poll belongs to the old result set
+	f.loading = true
+	f.startedAt = f.now()
+	cmd := f.issue(kind, want, f.spec.window.start)
+	if cmd == nil {
+		f.loading = false
+		return nil
 	}
+	return tea.Batch(f.tick(), cmd)
+}
 
-	eventTypeVal := strings.TrimSpace(f.eventType.Value())
-	if eventTypeVal != "" {
-		query.SearchTermFilter = map[string]any{
-			"event_type": eventTypeVal,
+func (f *InsightsFormScreen) tick() tea.Cmd {
+	if f.ticking {
+		return nil
+	}
+	f.ticking = true
+	return f.spinner.Tick
+}
+
+// issue sends one query for the frozen spec. It is the only place a request
+// leaves the screen, so the scope check runs for every page and every poll.
+func (f *InsightsFormScreen) issue(kind insightsReqKind, want int, start time.Time) tea.Cmd {
+	if err := f.spec.check(); err != nil {
+		f.err = err
+		return nil
+	}
+	f.generation = fetch.NextGeneration()
+	f.req = &insightsReq{gen: f.generation, kind: kind, want: want, qEpoch: f.qEpoch, fEpoch: f.fEpoch}
+	return f.fetcher.FetchInsightsList(f.entry.Key, f.spec.query(start), api.InsightsQueryOptions{Limit: want + 1, Sort: "-timestamp"}, f.generation)
+}
+
+func (f *InsightsFormScreen) onResult(msg fetch.InsightsResultMsg) tea.Cmd {
+	req := f.req
+	if req == nil || msg.Generation != req.gen {
+		return nil // stale: answers a query this screen no longer waits for
+	}
+	f.req = nil
+	if f.disposed {
+		return nil
+	}
+	if req.kind == reqFollow {
+		return f.onPoll(req, msg)
+	}
+	if req.qEpoch != f.qEpoch {
+		return nil
+	}
+	f.loading = false
+	if msg.Err != nil {
+		if req.kind == reqMore {
+			f.pageErr = msg.Err
+		} else {
+			f.err = msg.Err
+		}
+		return nil
+	}
+	data := msg.Data
+	f.more = len(data) > req.want
+	if f.more {
+		data = data[:req.want]
+	}
+	prev := f.focusedKey()
+	idx, off := f.table.Cursor, f.table.Offset
+	f.table.Rows = data
+	f.table.Revision++
+	f.fetchedAt = f.now()
+	f.seen = map[string]bool{}
+	for _, r := range data {
+		f.seen[insightsEventKey(r)] = true
+	}
+	f.follow.newKeys = nil
+	f.table.Marks = nil
+	if req.kind == reqMore {
+		f.restoreFocus(prev, idx, off)
+	} else {
+		f.table.Cursor, f.table.Offset = 0, 0
+	}
+	f.colsDirty = true
+	f.follow.afterQuery(f.now())
+	return nil
+}
+
+func (f *InsightsFormScreen) cancelMore() tea.Cmd {
+	f.req, f.loading = nil, false
+	f.qEpoch++
+	return nil
+}
+
+// leaveResults returns to the form: follow stops and the pending answer is dropped.
+func (f *InsightsFormScreen) leaveResults() tea.Cmd {
+	f.stopFollow("")
+	f.submitted, f.loading = false, false
+	f.req = nil
+	f.qEpoch++
+	f.resetResults()
+	return nil
+}
+
+func (f *InsightsFormScreen) focusedKey() string {
+	if row := f.table.SelectedRow(); row != nil {
+		return insightsEventKey(row)
+	}
+	return ""
+}
+
+// restoreFocus keeps the focused event focused after rows changed. A viewport
+// scrolled to the top stays at the top, so new rows are seen; otherwise the
+// focused row stays where it was on screen.
+func (f *InsightsFormScreen) restoreFocus(key string, oldIdx, oldOff int) {
+	at := -1
+	for i, r := range f.table.Rows {
+		if key != "" && insightsEventKey(r) == key {
+			at = i
+			break
 		}
 	}
-
-	opts := api.InsightsQueryOptions{
-		Limit: 100, // Cap results for TUI browsing.
-		Sort:  "-timestamp",
+	if at < 0 {
+		f.table.Cursor, f.table.Offset = min(oldIdx, max(0, len(f.table.Rows)-1)), oldOff
+		f.table.MoveCursor(0)
+		return
 	}
-
-	f.submitted = true
-	f.loading = true
-	f.err = ""
-	f.generation = fetch.NextGeneration()
-	gen := f.generation
-
-	return tea.Batch(
-		f.spinner.Tick,
-		f.fetcher.FetchInsightsList(f.entry.Key, query, opts, gen),
-	)
+	f.table.Cursor = at
+	if oldOff == 0 {
+		f.table.Offset = 0
+	} else {
+		f.table.Offset = max(0, oldOff+at-oldIdx)
+	}
+	f.table.MoveCursor(0)
 }
+
+// ---- rendering ----
 
 func (f *InsightsFormScreen) View() string {
-	var sb strings.Builder
-
-	sb.WriteString(style.Subtitle.Render("Directory Insights"))
-	sb.WriteString("\n\n")
-
+	var out string
 	if f.submitted {
-		return f.viewResults(&sb)
+		out = f.viewResults()
+	} else {
+		out = f.viewForm()
 	}
-
-	return f.viewForm(&sb)
+	return clampInsights(out, f.width, f.height)
 }
 
-func (f *InsightsFormScreen) viewForm(sb *strings.Builder) string {
-	service := api.ValidInsightsServices[f.serviceIdx]
-	timeRange := insightsTimeRangePresets[f.timeRangeIdx]
-
-	// Service field.
-	serviceLabel := "  Service"
-	serviceStyle := style.ResourceName
-	if f.focusedField == 0 {
-		serviceLabel = "> Service"
-		serviceStyle = style.SelectedRow
+// clampInsights bounds a view to w x h cells (0 means unknown): it must never
+// be taller or wider than the body it is given.
+func clampInsights(s string, w, h int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if h > 0 && len(lines) > h {
+		lines = lines[:h]
 	}
-	sb.WriteString(serviceStyle.Render(serviceLabel))
-	sb.WriteString("      ")
-	sb.WriteString(style.FilterChip.Render("< " + service + " >"))
-	sb.WriteString("\n\n")
-
-	// Time range field.
-	timeLabel := "  Time Range"
-	timeStyle := style.ResourceName
-	if f.focusedField == 1 {
-		timeLabel = "> Time Range"
-		timeStyle = style.SelectedRow
+	if w > 0 {
+		for i, l := range lines {
+			lines[i] = fit(l, w)
+		}
 	}
-	sb.WriteString(timeStyle.Render(timeLabel))
-	sb.WriteString("  ")
-	sb.WriteString(style.FilterChip.Render("< " + timeRange + " >"))
-	sb.WriteString("\n\n")
-
-	// Event type field.
-	eventLabel := "  Event Type"
-	eventStyle := style.ResourceName
-	if f.focusedField == 2 {
-		eventLabel = "> Event Type"
-		eventStyle = style.SelectedRow
-	}
-	sb.WriteString(eventStyle.Render(eventLabel))
-	sb.WriteString("  ")
-	f.eventType.Width = f.width/2 - 20
-	if f.eventType.Width < 20 {
-		f.eventType.Width = 20
-	}
-	sb.WriteString(f.eventType.View())
-	sb.WriteString("\n\n")
-
-	sb.WriteString(style.Help.Render("h/l: change value  j/k: move field  enter: query  esc: back"))
-	sb.WriteString("\n")
-
-	if f.err != "" {
-		sb.WriteString(style.Error.Render("Error: " + f.err))
-		sb.WriteString("\n")
-	}
-
-	return sb.String()
+	return strings.Join(lines, "\n")
 }
 
-func (f *InsightsFormScreen) viewResults(sb *strings.Builder) string {
-	service := api.ValidInsightsServices[f.serviceIdx]
-	timeRange := insightsTimeRangePresets[f.timeRangeIdx]
-
-	sb.WriteString(style.Help.Render(fmt.Sprintf("Service: %s  Time: %s", service, timeRange)))
-	sb.WriteString("\n")
-
-	if f.loading {
-		sb.WriteString(f.spinner.View())
-		sb.WriteString(" Querying events...")
-		sb.WriteString("\n")
-		return sb.String()
+func (f *InsightsFormScreen) viewForm() string {
+	var out []string
+	switch {
+	case f.scopeErr != "":
+		out = append(out, style.Error.Render("Scope error: "+safe(f.scopeErr)), style.Error.Render("Nothing will be queried without it."))
+	case f.scope.Object():
+		out = append(out, style.ResourceVerbs.Render("Scope: "+f.scope.describe()+" (fixed)"))
 	}
-
-	if f.err != "" {
-		sb.WriteString(style.Error.Render("Error: " + f.err))
-		sb.WriteString("\n")
-		sb.WriteString(style.Help.Render("esc: back to form  r: retry"))
-		sb.WriteString("\n")
-		return sb.String()
+	label := func(id int, name string) string {
+		mark := "  "
+		if f.focusedField == id {
+			mark = "> "
+		}
+		return fmt.Sprintf("%s%-11s", mark, name)
 	}
-
-	if len(f.table.Rows) == 0 {
-		sb.WriteString(style.DimRow.Render("  No events found"))
-		sb.WriteString("\n")
-		sb.WriteString(style.Help.Render("esc: back to form"))
-		sb.WriteString("\n")
-		return sb.String()
+	choice := func(id int, name, value string) string {
+		l := label(id, name)
+		if f.focusedField == id {
+			l = style.SelectedRow.Render(l)
+		}
+		return l + " " + style.FilterChip.Render("< "+value+" >")
 	}
+	out = append(out, choice(fService, "Service", api.ValidInsightsServices[f.serviceIdx]))
+	timeValue := "custom"
+	if !f.custom() {
+		timeValue = insightsTimeRangePresets[f.timeRangeIdx]
+	}
+	out = append(out, choice(fTime, "Time Range", timeValue))
+	if f.custom() {
+		out = append(out, label(fFrom, "Start (UTC)")+" "+f.fromInput.View(), label(fTo, "End (UTC)")+" "+f.toInput.View())
+	}
+	out = append(out, label(fEvent, "Event Type")+" "+f.eventType.View())
+	for i, s := range f.suggest {
+		line := "    " + safe(s)
+		if et, ok := eventTypeDescribe(s); ok {
+			line += "  " + style.DimRow.Render(safe(et))
+		}
+		if i == f.suggestIdx {
+			line = "  " + style.Glyphs().Selected + " " + strings.TrimPrefix(line, "    ")
+		}
+		out = append(out, line)
+	}
+	for _, e := range f.formErrs {
+		out = append(out, style.Error.Render("Error: "+safe(e)))
+	}
+	return strings.Join(out, "\n")
+}
 
-	sb.WriteString(style.ResourceVerbs.Render(fmt.Sprintf("(%d events)", len(f.table.Rows))))
-	sb.WriteString("\n")
-	sb.WriteString(f.table.View())
-	sb.WriteString("\n")
-	sb.WriteString(style.Help.Render("esc: back to form  r: re-run query  j/k: scroll  enter: detail"))
-	sb.WriteString("\n")
+func (f *InsightsFormScreen) contextLine() string {
+	parts := []string{"Service: " + safe(f.spec.service), "From: " + insightsWire(f.spec.window.start)}
+	if !f.spec.window.end.IsZero() {
+		parts = append(parts, "To: "+insightsWire(f.spec.window.end))
+	}
+	if d := f.spec.scope.describe(); d != "" {
+		parts = append(parts, "Scope: "+d)
+	}
+	if ev, ok := f.spec.filter["event_type"].(string); ok {
+		parts = append(parts, "Event: "+safe(ev))
+	}
+	return style.Help.Render(strings.Join(parts, "  "))
+}
 
-	return sb.String()
+// fitTable sizes the table below the lines above it.
+func (f *InsightsFormScreen) fitTable(above ...int) {
+	n := 2
+	if len(above) > 0 {
+		n = above[0]
+	}
+	h := 0
+	if f.height > 0 {
+		h = max(1, f.height-n-2) // 2: table header and its rule
+	}
+	if f.table.Height != h {
+		f.table.Height = h
+		f.colsDirty = true
+	}
+}
+
+func (f *InsightsFormScreen) viewResults() string {
+	lines := []string{f.contextLine(), f.statusLine()}
+	for _, l := range []string{f.followLine(), f.pageErrLine()} {
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	w, h := f.width, f.height
+	if w <= 0 || h <= 0 { // not sized yet
+		return strings.Join(lines, "\n") + "\n" + f.table.View()
+	}
+	room := max(1, h-len(lines))
+	rows := len(f.table.Rows)
+	switch {
+	case f.err != nil && rows == 0:
+		p := component.ErrorPanel{Width: w, Height: room, Err: f.err, Actions: []key.Binding{
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "retry")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
+		}}
+		if f.session != nil {
+			hs := f.session.Hosts()
+			p.Host, p.Region = hs.Insights, hs.Region
+		}
+		return strings.Join(lines, "\n") + "\n" + p.View()
+	case f.loading && rows == 0:
+		return strings.Join(lines, "\n") + "\n" + component.Loading{Width: w, Height: room, Noun: "events", Started: f.startedAt, Now: f.now, Frame: f.frame,
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel"))}}.View()
+	case rows == 0:
+		return strings.Join(lines, "\n") + "\n" + component.Empty{Width: w, Height: room, Noun: "events",
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "re-run")), key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))}}.View()
+	}
+	f.table.Width = w
+	f.fitTable(len(lines))
+	return strings.Join(lines, "\n") + "\n" + f.table.View()
+}
+
+// statusLine says how much is shown and whether that is everything. A capped
+// page is never presented as complete.
+func (f *InsightsFormScreen) statusLine() string {
+	n := len(f.table.Rows)
+	var s string
+	switch {
+	case f.loading && n > 0:
+		s = fmt.Sprintf("%s loading more (%d shown)…", f.spinner.View(), n)
+	case f.loading:
+		s = f.spinner.View() + " querying events…"
+	case f.err != nil && n == 0:
+		s = "query failed"
+	case n == 0:
+		s = "no events match"
+	case f.more && n >= insightsMaxRows:
+		s = fmt.Sprintf("newest %d events shown, older events exist: narrow the scope, event type or time range", n)
+	case f.more:
+		s = fmt.Sprintf("newest %d events shown, more exist", n)
+	default:
+		s = fmt.Sprintf("%d events, all that match", n)
+	}
+	if f.follow.newTotal > 0 {
+		s += fmt.Sprintf("  * = new (%d)", f.follow.newTotal)
+	}
+	if !f.fetchedAt.IsZero() && !f.loading {
+		s += "  updated " + ago(f.now().Sub(f.fetchedAt))
+	}
+	return style.ResourceVerbs.Render(s)
+}
+
+func (f *InsightsFormScreen) pageErrLine() string {
+	if f.pageErr == nil {
+		return ""
+	}
+	return style.Error.Render("Loading more failed: " + describeInsightsErr(f.pageErr).title + " (n: retry)")
 }

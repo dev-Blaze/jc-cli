@@ -314,3 +314,9 @@ func insightsEventTime(row json.RawMessage) (time.Time, bool) {
 	t, err := time.Parse(time.RFC3339Nano, o.Timestamp)
 	return t, err == nil
 }
+
+// eventTypeDescribe is the catalog's one-line description of an event type.
+func eventTypeDescribe(name string) (string, bool) {
+	e, ok := workflow.LookupEventType(name)
+	return e.Describe, ok && e.Describe != ""
+}
