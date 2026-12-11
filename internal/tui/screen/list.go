@@ -371,7 +371,7 @@ func (l *ListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return l, l.refresh()
 
 	case spinner.TickMsg:
-		if !l.busy() {
+		if !l.busy() || style.Plain() {
 			l.ticking = false
 			return l, nil
 		}
