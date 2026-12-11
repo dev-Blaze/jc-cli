@@ -1,8 +1,6 @@
 package screen
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -11,24 +9,30 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
-	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
-// WindowsMDMOMAURIFormScreen authors a JumpCloud "Custom MDM
-// (OMA-URI)" policy from the browse-screen draft (KLA-462). Unlike
-// the Apple form (one payload, one schema, many keys) this is a
-// multi-row builder: each drafted CSP setting is one row with one
-// value — ENUM settings cycle a pick-list, numeric formats validate
-// inline against the DDF range, booleans toggle. Ctrl-S validates the
-// whole draft through the same NormalizeAndValidateSettings the CLI
-// and MCP use, then previews and creates via the KLA-459 bridge.
+// WindowsMDMOMAURIFormScreen authors a JumpCloud "Custom MDM (OMA-URI)" policy
+// from the browse-screen draft (KLA-462), or edits an existing one. Each drafted
+// CSP setting is one row with one value: ENUM settings cycle a pick-list,
+// numeric formats validate inline against the DDF range, booleans toggle.
+//
+// ctrl+s validates the whole draft through NormalizeAndValidateSettings (the
+// same validator the CLI and MCP use), then shows the plan in the shared
+// confirmation; only a lowercase y writes. The value of every row whose URI or
+// catalog definition says secret is hidden everywhere: masked while typing, and
+// "changed (hidden)" in the plan.
+//
+// Create mode keeps what is typed in the shared draft, so leaving the editor
+// for the picker and coming back lands on the same draft.
 type WindowsMDMOMAURIFormScreen struct {
 	writeSession *session.Session
 	writePlan    session.Action
@@ -42,18 +46,25 @@ type WindowsMDMOMAURIFormScreen struct {
 	stage formStage
 
 	// mode selects between create (POST /policies) and edit
-	// (PUT /policies/{editPolicyID}) — set by
-	// NewWindowsMDMOMAURIFormScreenForEdit.
+	// (PUT /policies/{editPolicyID}).
 	mode         formMode
 	editPolicyID string
+	// The edit baseline: what was loaded, for Dirty and the plan's before side.
+	origName string
+	origRows []windows_mdm.OMAURISetting
 
-	preview      viewport.Model
-	previewReady bool
-	// normalized is the validated, alias-canonicalized settings list
-	// the preview showed and createCmd ships. Set by submit().
+	// confirm is the plan (or the discard question); it owns every key while set.
+	confirm    *component.Confirm
+	approved   *session.Action
+	discarding bool
+	discarded  bool
+	// normalized is the validated, alias-canonicalized settings list the plan
+	// showed and the write ships. Set by submit().
 	normalized []windows_mdm.OMAURISetting
 
+	seq        int
 	spinner    spinner.Model
+	err        string
 	createErr  string
 	policyID   string
 	policyName string
@@ -70,11 +81,12 @@ const (
 	windowsRowKindBool
 )
 
-// windowsOMAURIRow is one drafted setting plus its value-editing
-// state.
+// windowsOMAURIRow is one drafted setting plus its value-editing state.
 type windowsOMAURIRow struct {
 	setting windows_mdm.Setting
 	kind    windowsOMAURIRowKind
+	// secret: the value is hidden in the editor and in every plan.
+	secret bool
 
 	// Text-style value (chr / int / float / xml / b64).
 	text textinput.Model
@@ -89,46 +101,62 @@ type windowsOMAURIRow struct {
 	selectedIdx int
 }
 
-// windowsMDMCreateMsg carries the POST result back to whichever
-// Windows form screen started it (OMA-URI or registry).
-type windowsMDMCreateMsg struct {
-	policyID   string
-	policyName string
-	err        error
+func newWindowsTextInput(secret bool) textinput.Model {
+	t := textinput.New()
+	t.CharLimit = 512
+	if secret {
+		t.EchoMode = textinput.EchoPassword
+		t.EchoCharacter = '*'
+	}
+	return t
 }
 
-// newV2ClientForWindowsMDM is overridable for tests.
-var newV2ClientForWindowsMDM = api.NewV2Client
-
-// NewWindowsMDMOMAURIFormScreen builds the form over the shared
-// draft. Row values seed from the setting's default (or first enum
-// value), matching `csp template`.
+// NewWindowsMDMOMAURIFormScreen builds the form over the shared draft. Row
+// values seed from what the draft already holds, else the setting's default (or
+// first enum value), matching `csp template`.
 func NewWindowsMDMOMAURIFormScreen(draft *windowsMDMDraft) *WindowsMDMOMAURIFormScreen {
 	name := textinput.New()
-	name.Placeholder = "e.g. " + suggestWindowsPolicyName(draft)
+	name.Placeholder = "e.g. " + safe(suggestWindowsPolicyName(draft))
 	name.CharLimit = 128
+	name.SetValue(draft.name)
 
 	rows := make([]windowsOMAURIRow, 0, len(draft.settings))
 	for _, setting := range draft.settings {
-		rows = append(rows, buildWindowsOMAURIRow(setting))
+		r := buildWindowsOMAURIRow(setting)
+		if v, ok := draft.values[setting.URI]; ok {
+			r.setValue(v)
+		}
+		rows = append(rows, r)
 	}
 
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
 
-	s := &WindowsMDMOMAURIFormScreen{
-		draft:     draft,
-		nameInput: name,
-		rows:      rows,
-		spinner:   sp,
-	}
+	s := &WindowsMDMOMAURIFormScreen{draft: draft, nameInput: name, rows: rows, spinner: sp}
 	s.refocus()
 	return s
 }
 
+// setValue puts a wire value into the row's widget. A value the enum no longer
+// offers leaves the seeded choice; edit mode degrades such rows to text instead.
+func (r *windowsOMAURIRow) setValue(v string) {
+	switch r.kind {
+	case windowsRowKindEnum:
+		for i, opt := range r.options {
+			if opt.Value == v {
+				r.selectedIdx = i
+			}
+		}
+	case windowsRowKindBool:
+		r.boolValue = strings.EqualFold(v, "true")
+	default:
+		r.text.SetValue(v)
+	}
+}
+
 func buildWindowsOMAURIRow(setting windows_mdm.Setting) windowsOMAURIRow {
-	r := windowsOMAURIRow{setting: setting}
+	r := windowsOMAURIRow{setting: setting, secret: windowsSettingSecret(setting)}
 	seed := windows_mdm.TemplateSetting(setting).Value
 
 	if av := setting.AllowedValues; av != nil && len(av.Enum) > 0 {
@@ -148,8 +176,7 @@ func buildWindowsOMAURIRow(setting windows_mdm.Setting) windowsOMAURIRow {
 		return r
 	}
 	r.kind = windowsRowKindText
-	r.text = textinput.New()
-	r.text.CharLimit = 512
+	r.text = newWindowsTextInput(r.secret)
 	r.text.SetValue(seed)
 	return r
 }
@@ -168,17 +195,15 @@ func suggestWindowsPolicyName(draft *windowsMDMDraft) string {
 	return name
 }
 
-// NewWindowsMDMOMAURIFormScreenForEdit builds the form pre-populated
-// from a decoded policy; submit routes to PUT /policies/{id}. Each
-// decoded entry is rehydrated through the catalog by URI so enum
-// pick-lists and range validation come back; entries whose URI isn't
-// in the catalog (standalone CSPs, hand-authored paths) fall back to
-// plain text rows — edited verbatim, never dropped. cat may be nil
-// (snapshot fetch failed): everything falls back to text rows.
+// NewWindowsMDMOMAURIFormScreenForEdit builds the form pre-populated from a
+// decoded policy; submit routes to PUT /policies/{id}. Each decoded entry is
+// rehydrated through the catalog by URI so enum pick-lists and range validation
+// come back; entries whose URI isn't in the catalog (standalone CSPs,
+// hand-authored paths) fall back to plain text rows, edited verbatim and never
+// dropped. cat may be nil (snapshot fetch failed): everything falls back to text.
 func NewWindowsMDMOMAURIFormScreenForEdit(decoded windows_mdm.DecodedPolicy, cat *windows_mdm.Catalog) *WindowsMDMOMAURIFormScreen {
-	// Edit mode gets a private draft: the rows come from the decoded
-	// policy, not from the browse screen's pick-flow, and clearing it
-	// on success must not disturb any in-flight create draft.
+	// Edit mode gets a private draft: the rows come from the decoded policy, and
+	// clearing it on success must not disturb any in-flight create draft.
 	draft := &windowsMDMDraft{}
 	rows := make([]windowsOMAURIRow, 0, len(decoded.Settings))
 	for _, entry := range decoded.Settings {
@@ -187,44 +212,37 @@ func NewWindowsMDMOMAURIFormScreenForEdit(decoded windows_mdm.DecodedPolicy, cat
 			setting, ok = cat.ByURI(entry.URI)
 		}
 		if !ok {
-			// Synthesized minimal setting — keeps the row editable
-			// with the stored format even without catalog metadata.
-			setting = windows_mdm.Setting{
-				Area:   "(not in catalog)",
-				Name:   entry.URI,
-				URI:    entry.URI,
-				Format: entry.Format,
-				Scope:  "device",
-			}
+			// Synthesized minimal setting: keeps the row editable with the
+			// stored format even without catalog metadata.
+			setting = windows_mdm.Setting{Area: "(not in catalog)", Name: entry.URI, URI: entry.URI, Format: entry.Format, Scope: "device"}
 		}
 		draft.settings = append(draft.settings, setting)
 		row := buildWindowsOMAURIRow(setting)
-		// Override the seed with the policy's stored value.
+		// A stored secret stays secret even when the catalog says nothing.
+		row.secret = row.secret || secretText(entry.URI) || strings.EqualFold(entry.Format, "b64")
 		switch row.kind {
 		case windowsRowKindEnum:
 			matched := false
 			for i, opt := range row.options {
 				if opt.Value == entry.Value {
-					row.selectedIdx = i
-					matched = true
+					row.selectedIdx, matched = i, true
 					break
 				}
 			}
 			if !matched {
-				// Catalog drift: the stored value isn't among the
-				// catalog's enum options. Silently landing on the
-				// default option would MUTATE the policy on save —
-				// degrade to a text row carrying the stored value
-				// verbatim instead, same philosophy as a catalog
-				// miss (CodeRabbit PR #68 review).
-				row = windowsOMAURIRow{setting: setting, kind: windowsRowKindText}
-				row.text = textinput.New()
-				row.text.CharLimit = 512
+				// Catalog drift: landing on the default option would MUTATE the
+				// policy on save, so degrade to a text row carrying the stored
+				// value verbatim.
+				row = windowsOMAURIRow{setting: setting, kind: windowsRowKindText, secret: row.secret}
+				row.text = newWindowsTextInput(row.secret)
 				row.text.SetValue(entry.Value)
 			}
 		case windowsRowKindBool:
 			row.boolValue = strings.EqualFold(entry.Value, "true")
 		default:
+			if row.secret && row.text.EchoMode != textinput.EchoPassword {
+				row.text = newWindowsTextInput(true)
+			}
 			row.text.SetValue(entry.Value)
 		}
 		rows = append(rows, row)
@@ -235,7 +253,10 @@ func NewWindowsMDMOMAURIFormScreenForEdit(decoded windows_mdm.DecodedPolicy, cat
 	s.mode = formModeEdit
 	s.editPolicyID = decoded.PolicyID
 	s.nameInput.SetValue(decoded.PolicyName)
-	s.policyName = decoded.PolicyName
+	s.policyName, s.origName = decoded.PolicyName, decoded.PolicyName
+	for _, r := range rows {
+		s.origRows = append(s.origRows, windows_mdm.OMAURISetting{URI: r.setting.URI, Format: r.setting.Format, Value: rowValue(r)})
+	}
 	s.refocus()
 	return s
 }
@@ -247,8 +268,25 @@ func (s *WindowsMDMOMAURIFormScreen) Title() string {
 	return "Author: Windows OMA-URI policy"
 }
 
+func (s *WindowsMDMOMAURIFormScreen) SetSession(v *session.Session) {
+	s.writeSession = v
+	s.writeToken = nil
+}
+
+func (s *WindowsMDMOMAURIFormScreen) argv() []string {
+	if s.mode == formModeEdit {
+		return policyUpdArgv
+	}
+	return omaCreateArgv
+}
+
+func (s *WindowsMDMOMAURIFormScreen) writeOK() bool {
+	return windowsWriteOK(s.writeSession, s.argv()...)
+}
+
+// TextInputActive: only while a text field has focus and no prompt is open.
 func (s *WindowsMDMOMAURIFormScreen) TextInputActive() bool {
-	if s.stage != mdmFormStageEdit {
+	if s.stage != mdmFormStageEdit || s.confirm != nil {
 		return false
 	}
 	if s.focusIdx == 0 {
@@ -258,19 +296,56 @@ func (s *WindowsMDMOMAURIFormScreen) TextInputActive() bool {
 	return idx >= 0 && idx < len(s.rows) && s.rows[idx].kind == windowsRowKindText
 }
 
+// Confirming reports the plan or discard prompt, which owns the next key.
+func (s *WindowsMDMOMAURIFormScreen) Confirming() bool { return s.confirm != nil }
+
+// Busy is true while the write is in flight.
+func (s *WindowsMDMOMAURIFormScreen) Busy() bool { return s.stage == mdmFormStageCreating }
+
+// Dirty is true while there is authoring work that leaving would lose. A create
+// form holds the shared draft (the list screen below also reports it), so the
+// shell refuses home/back-by-chord; esc returns to the draft intact. An edit
+// form is dirty when it differs from the policy that was loaded.
+func (s *WindowsMDMOMAURIFormScreen) Dirty() bool {
+	if s.stage == mdmFormStageSuccess || s.stage == mdmFormStageCreating {
+		return false
+	}
+	if s.mode != formModeEdit {
+		return len(s.draft.settings) > 0
+	}
+	if strings.TrimSpace(s.nameInput.Value()) != s.origName || len(s.rows) != len(s.origRows) {
+		return true
+	}
+	for i, r := range s.rows {
+		if rowValue(r) != s.origRows[i].Value {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *WindowsMDMOMAURIFormScreen) Init() tea.Cmd { return textinput.Blink }
+
+// syncDraft keeps what is typed in the shared draft (create mode), so the picker
+// and the editor always agree.
+func (s *WindowsMDMOMAURIFormScreen) syncDraft() {
+	if s.mode == formModeEdit || s.stage != mdmFormStageEdit {
+		return
+	}
+	s.draft.name = s.nameInput.Value()
+	if s.draft.values == nil {
+		s.draft.values = map[string]string{}
+	}
+	for _, r := range s.rows {
+		s.draft.values[r.setting.URI] = rowValue(r)
+	}
+}
 
 func (s *WindowsMDMOMAURIFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
-		if !s.previewReady {
-			s.preview = viewport.New(m.Width, m.Height-4)
-			s.previewReady = true
-		} else {
-			s.preview.Width = m.Width
-			s.preview.Height = m.Height - 4
-		}
+		s.sizeConfirm()
 		return s, nil
 
 	case spinner.TickMsg:
@@ -282,66 +357,112 @@ func (s *WindowsMDMOMAURIFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, nil
 
 	case windowsMDMCreateMsg:
-		return s.handleCreateFinished(m)
+		return s, s.handleResult(m)
 
 	case tea.KeyMsg:
-		return s.handleKey(m)
-	}
-	return s, nil
-}
-
-func (s *WindowsMDMOMAURIFormScreen) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch s.stage {
-	case mdmFormStageEdit:
-		return s.handleKeyEdit(msg)
-	case mdmFormStagePreview:
-		switch msg.String() {
-		case "esc":
-			s.stage = mdmFormStageEdit
+		if s.stage == mdmFormStageCreating {
 			return s, nil
-		case "c":
-			return s.startCreate()
 		}
-		var cmd tea.Cmd
-		s.preview, cmd = s.preview.Update(msg)
-		return s, cmd
-	case mdmFormStageSuccess, mdmFormStageFailed:
-		switch msg.String() {
-		case "esc", "enter":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
+		if s.confirm != nil {
+			return s, s.confirmKey(m)
+		}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
+		}
+		if s.stage == mdmFormStageEdit {
+			cmd := s.routeFocused(m)
+			s.syncDraft()
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
-func (s *WindowsMDMOMAURIFormScreen) handleKeyEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "ctrl+s":
-		if !writable(s.writeSession) {
-			return s, writeBlockedFlash(s.writeSession, "")
-		}
-		return s.submit()
-	case "ctrl+d":
-		return s.removeFocusedRow()
-	case "tab", "down":
-		s.advanceFocus(1)
-		return s, nil
-	case "shift+tab", "up":
-		s.advanceFocus(-1)
-		return s, nil
+// Bindings are the keys of the current state only.
+func (s *WindowsMDMOMAURIFormScreen) Bindings() []binding.Binding {
+	switch {
+	case s.stage == mdmFormStageCreating:
+		return []binding.Binding{hid(teach("Saving, wait for it to finish"), nil, "esc", "ctrl+o")}
+	case s.confirm != nil:
+		return windowsConfirmBindings(s.confirm, s.confirmKey)
+	case s.stage == mdmFormStageSuccess:
+		return []binding.Binding{adv(groupNav, 90, "esc", "done", []string{"esc", "enter"}, popCmd, nil)}
+	case s.stage == mdmFormStageFailed:
+		return []binding.Binding{
+			adv(groupAct, 90, "enter", "back to form", []string{"enter"}, func() tea.Cmd { s.stage, s.err = mdmFormStageEdit, ""; s.refocus(); return nil }, nil),
+			adv(groupNav, 50, "esc", "leave", []string{"esc"}, popCmd, nil)}
+	case s.stage != mdmFormStageEdit:
+		return nil
 	}
-	return s.routeFocused(msg)
+	row := s.focusedRow()
+	return []binding.Binding{
+		adv(groupAct, 100, "ctrl+s", "submit", []string{"ctrl+s"}, s.submit, s.writeOK),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.writeSession, "") }, func() bool { return !s.writeOK() }, "ctrl+s"),
+		adv(groupNav, 90, "tab", "next", []string{"tab", "down"}, func() tea.Cmd { s.advanceFocus(1); return nil }, nil),
+		adv(groupNav, 80, "shift+tab", "prev", []string{"shift+tab", "up"}, func() tea.Cmd { s.advanceFocus(-1); return nil }, nil),
+		adv(groupAct, 85, "left/right", "choose", []string{"left", "right", " ", "space"}, s.cycleEnum, func() bool { return row != nil && row.kind == windowsRowKindEnum && len(row.options) > 1 }),
+		adv(groupAct, 85, "space", "toggle", []string{" ", "space", "enter"}, s.toggleBool, func() bool { return row != nil && row.kind == windowsRowKindBool }),
+		adv(groupAct, 60, "ctrl+d", "remove row", []string{"ctrl+d"}, s.removeFocusedRow, func() bool { return row != nil }),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, s.leave, nil),
+		hid(s.leave, nil, "ctrl+o"),
+	}
 }
 
-// removeFocusedRow drops the focused setting from BOTH the form and
-// the shared draft, so going back to the browse screen reflects the
-// removal.
-func (s *WindowsMDMOMAURIFormScreen) removeFocusedRow() (tea.Model, tea.Cmd) {
+// windowsConfirmBindings are the keys of an open confirmation: only lowercase y
+// confirms, and while a typed phrase is required only esc is a binding.
+func windowsConfirmBindings(c *component.Confirm, press func(tea.KeyMsg) tea.Cmd) []binding.Binding {
+	cancel := func() tea.Cmd { return press(tea.KeyMsg{Type: tea.KeyEsc}) }
+	if c.Phase() == component.PhaseTyping {
+		return []binding.Binding{adv(groupAct, 90, "esc", "cancel", []string{"esc"}, cancel, nil)}
+	}
+	return []binding.Binding{
+		adv(groupAct, 100, "y", "confirm", []string{"y"}, func() tea.Cmd { return press(keyRune('y')) }, nil),
+		adv(groupAct, 90, "n/esc", "cancel", []string{"n", "esc"}, cancel, nil),
+	}
+}
+
+func (s *WindowsMDMOMAURIFormScreen) focusedRow() *windowsOMAURIRow {
+	if idx := s.focusIdx - 1; idx >= 0 && idx < len(s.rows) {
+		return &s.rows[idx]
+	}
+	return nil
+}
+
+// leave goes back. A create form returns to the picker with its draft intact; an
+// edit form with changes asks first.
+func (s *WindowsMDMOMAURIFormScreen) leave() tea.Cmd {
+	if s.mode == formModeEdit && s.Dirty() {
+		s.confirm = component.NewSimpleConfirm("Discard changes?", func() { s.discarded = true })
+		s.discarding = true
+		s.sizeConfirm()
+		return nil
+	}
+	return popCmd()
+}
+
+func (s *WindowsMDMOMAURIFormScreen) cycleEnum() tea.Cmd {
+	// wrapping, so the key always does something on a list of two or more
+	if r := s.focusedRow(); r != nil && r.kind == windowsRowKindEnum && len(r.options) > 0 {
+		r.selectedIdx = (r.selectedIdx + 1) % len(r.options)
+	}
+	s.syncDraft()
+	return nil
+}
+
+func (s *WindowsMDMOMAURIFormScreen) toggleBool() tea.Cmd {
+	if r := s.focusedRow(); r != nil && r.kind == windowsRowKindBool {
+		r.boolValue = !r.boolValue
+	}
+	s.syncDraft()
+	return nil
+}
+
+// removeFocusedRow drops the focused setting from BOTH the form and the shared
+// draft, so going back to the browse screen reflects the removal.
+func (s *WindowsMDMOMAURIFormScreen) removeFocusedRow() tea.Cmd {
 	idx := s.focusIdx - 1
 	if idx < 0 || idx >= len(s.rows) {
-		return s, nil
+		return nil
 	}
 	uri := s.rows[idx].setting.URI
 	s.rows = append(s.rows[:idx], s.rows[idx+1:]...)
@@ -351,54 +472,32 @@ func (s *WindowsMDMOMAURIFormScreen) removeFocusedRow() (tea.Model, tea.Cmd) {
 			break
 		}
 	}
+	delete(s.draft.values, uri)
 	if s.focusIdx > len(s.rows) {
 		s.focusIdx = len(s.rows)
 	}
 	s.refocus()
 	if len(s.rows) == 0 {
-		// Empty form has nothing left to author — pop back to browse.
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
+		// An empty form has nothing left to author: back to the browse screen.
+		return popCmd()
 	}
-	return s, nil
+	return nil
 }
 
-func (s *WindowsMDMOMAURIFormScreen) routeFocused(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (s *WindowsMDMOMAURIFormScreen) routeFocused(msg tea.KeyMsg) tea.Cmd {
 	if s.focusIdx == 0 {
 		var cmd tea.Cmd
 		s.nameInput, cmd = s.nameInput.Update(msg)
-		return s, cmd
+		return cmd
 	}
-	idx := s.focusIdx - 1
-	if idx < 0 || idx >= len(s.rows) {
-		return s, nil
+	r := s.focusedRow()
+	if r == nil || r.kind != windowsRowKindText {
+		return nil
 	}
-	r := &s.rows[idx]
-	switch r.kind {
-	case windowsRowKindText:
-		var cmd tea.Cmd
-		r.text, cmd = r.text.Update(msg)
-		r.err = validateWindowsRowInline(r)
-		return s, cmd
-	case windowsRowKindBool:
-		switch msg.String() {
-		case " ", "space", "enter":
-			r.boolValue = !r.boolValue
-		}
-		return s, nil
-	case windowsRowKindEnum:
-		switch msg.String() {
-		case "left", "h":
-			if r.selectedIdx > 0 {
-				r.selectedIdx--
-			}
-		case "right", "l", " ", "space":
-			if r.selectedIdx < len(r.options)-1 {
-				r.selectedIdx++
-			}
-		}
-		return s, nil
-	}
-	return s, nil
+	var cmd tea.Cmd
+	r.text, cmd = r.text.Update(msg)
+	r.err = validateWindowsRowInline(r)
+	return cmd
 }
 
 func (s *WindowsMDMOMAURIFormScreen) advanceFocus(delta int) {
@@ -418,9 +517,8 @@ func (s *WindowsMDMOMAURIFormScreen) refocus() {
 		s.nameInput.Focus()
 		return
 	}
-	idx := s.focusIdx - 1
-	if idx >= 0 && idx < len(s.rows) && s.rows[idx].kind == windowsRowKindText {
-		s.rows[idx].text.Focus()
+	if r := s.focusedRow(); r != nil && r.kind == windowsRowKindText {
+		r.text.Focus()
 	}
 }
 
@@ -490,19 +588,22 @@ func windowsRangeErr(setting windows_mdm.Setting, v float64) string {
 }
 
 // submit validates the whole draft through the shared
-// NormalizeAndValidateSettings and either surfaces per-row errors or
-// moves to the preview stage.
-func (s *WindowsMDMOMAURIFormScreen) submit() (tea.Model, tea.Cmd) {
+// NormalizeAndValidateSettings and either surfaces per-row errors or opens the
+// plan. Nothing is written until the plan is confirmed.
+func (s *WindowsMDMOMAURIFormScreen) submit() tea.Cmd {
+	if !s.writeOK() {
+		return writeBlockedFlash(s.writeSession, "")
+	}
 	name := strings.TrimSpace(s.nameInput.Value())
 	if name == "" {
 		name = suggestWindowsPolicyName(s.draft)
 		s.nameInput.SetValue(name)
 	}
 	s.policyName = name
+	s.err = ""
 
-	// Clear stale errors, then re-run BOTH the inline pass and the
-	// aggregate validator — same both-passes discipline the Apple form
-	// settled on (Bugbot PR #53 re-review).
+	// Clear stale errors, then re-run BOTH the inline pass and the aggregate
+	// validator, so every problem for a row surfaces in one pass.
 	for i := range s.rows {
 		s.rows[i].err = ""
 	}
@@ -516,91 +617,86 @@ func (s *WindowsMDMOMAURIFormScreen) submit() (tea.Model, tea.Cmd) {
 				hasErr = true
 			}
 		}
-		settings[i] = windows_mdm.OMAURISetting{
-			URI:    r.setting.URI,
-			Format: r.setting.Format,
-			Value:  rowValue(*r),
-		}
+		settings[i] = windows_mdm.OMAURISetting{URI: r.setting.URI, Format: r.setting.Format, Value: rowValue(*r)}
 	}
 
 	normalized, err := windows_mdm.NormalizeAndValidateSettings(settings)
 	if err != nil {
-		// The aggregate error names rows as "setting N: ..." — map
-		// each line back onto its row, ACCUMULATING with "; " like the
-		// registry form so every problem for a row surfaces in one
-		// pass instead of one fix/resubmit cycle each (CodeRabbit
-		// PR #67 review). An inline numeric error stays first.
+		// The aggregate error names rows as "setting N: ..." — map each line back
+		// onto its row, accumulating with "; " so an inline numeric error stays first.
 		for _, line := range strings.Split(err.Error(), "\n") {
 			line = strings.TrimSpace(line)
 			for i := range s.rows {
 				prefix := fmt.Sprintf("setting %d:", i+1)
 				if strings.HasPrefix(line, prefix) {
-					msg := strings.TrimSpace(strings.TrimPrefix(line, prefix))
 					if s.rows[i].err != "" {
 						s.rows[i].err += "; "
 					}
-					s.rows[i].err += msg
+					s.rows[i].err += strings.TrimSpace(strings.TrimPrefix(line, prefix))
 				}
 			}
 		}
 		hasErr = true
 	}
 	if hasErr {
-		return s, nil
+		return nil
 	}
-
 	s.normalized = normalized
-	// The reviewed summary never renders secret policy values.
-	s.preview.GotoTop()
+	if s.mode == formModeEdit && !s.Dirty() {
+		return tea.Batch(flashCmd("No changes to save", component.Info), popCmd())
+	}
 	s.writePlan = s.mdmAction()
-	s.preview.SetContent(fmt.Sprintf("%s\nTarget: %s\n%s", strings.Join(s.writePlan.Argv, " "), strings.Join(s.writePlan.Targets, ", "), s.writePlan.Preview))
+	if err := s.writeSession.Check(s.writePlan); err != nil {
+		s.err = "Write blocked: " + err.Error()
+		return nil
+	}
+	s.confirm = windowsConfirm(s.writeSession, s.writePlan, s.beforeJSON(), s.policyName, s.sensitivePaths(),
+		func(a session.Action) { s.approved = &a })
 	s.stage = mdmFormStagePreview
-	return s, nil
+	s.sizeConfirm()
+	return nil
 }
 
-// renderPreviewBody shows what will ship: the policy name and every
-// normalized {uri, format, value} triple — the plan-mode analog.
-func (s *WindowsMDMOMAURIFormScreen) renderPreviewBody() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Policy: %s\n", s.policyName)
-	fmt.Fprintf(&b, "Template: %s (resolved on create)\n", windows_mdm.TemplateNameOMAURI)
-	fmt.Fprintf(&b, "OMA-URI settings (%d):\n\n", len(s.normalized))
-	for _, setting := range s.normalized {
-		fmt.Fprintf(&b, "  %s\n    = %s (%s)\n", setting.URI, setting.Value, setting.Format)
-	}
-	return b.String()
-}
-
-// Confirming reports the plan preview, which owns the next key.
-func (s *WindowsMDMOMAURIFormScreen) Confirming() bool { return s.stage == mdmFormStagePreview }
-
-func (s *WindowsMDMOMAURIFormScreen) startCreate() (tea.Model, tea.Cmd) {
-	if !s.authorizeMDM() {
-		if !writable(s.writeSession) {
-			return s, writeBlockedFlash(s.writeSession, "")
+// secretFlags marks, per normalized row, whether its value is hidden.
+func (s *WindowsMDMOMAURIFormScreen) secretFlags() []bool {
+	out := make([]bool, len(s.normalized))
+	for i := range s.normalized {
+		if i < len(s.rows) {
+			out[i] = s.rows[i].secret
 		}
-		return s, nil
 	}
-	s.stage = mdmFormStageCreating
-	return s, tea.Batch(s.spinner.Tick, s.createCmd())
+	return out
 }
 
-func (s *WindowsMDMOMAURIFormScreen) SetSession(v *session.Session) {
-	s.writeSession = v
-	s.writeToken = nil
+// before is the previous state shown in the diff (edit only).
+func (s *WindowsMDMOMAURIFormScreen) before() t52Payload {
+	if s.mode != formModeEdit {
+		return t52Payload{}
+	}
+	return omaPayload(s.origName, s.origRows, nil)
 }
 
+func (s *WindowsMDMOMAURIFormScreen) beforeJSON() []byte { return s.before().JSON }
+
+// sensitivePaths is the union of the new and previous payload's hidden values.
+func (s *WindowsMDMOMAURIFormScreen) sensitivePaths() []string {
+	return union(omaPayload(s.policyName, s.normalized, s.secretFlags()).Sensitive, s.before().Sensitive)
+}
+
+// mdmAction is the reviewed action: the exact payload plus the paths whose
+// values must never render.
 func (s *WindowsMDMOMAURIFormScreen) mdmAction() session.Action {
-	argv := []string{"jc", "windows-mdm", "oma-uri", "create-policy"}
 	target := s.policyName
 	if s.mode == formModeEdit {
-		argv = []string{"jc", "policies", "update"}
 		target = s.editPolicyID
 	}
-	plan, _ := json.Marshal([]any{s.policyName, s.normalized, s.mode, s.editPolicyID})
-	return session.NewAction(argv, []string{target}, plan)
+	p := omaPayload(s.policyName, s.normalized, s.secretFlags())
+	return session.NewAction(s.argv(), []string{target}, p.JSON, s.sensitivePaths()...)
 }
 
+// authorizeMDM re-checks that the screen still holds the reviewed plan and that
+// the session authorizes it. The write path itself goes through Plan.Execute and
+// the single-use write command; this is the direct check the guard tests use.
 func (s *WindowsMDMOMAURIFormScreen) authorizeMDM() bool {
 	s.writeToken = nil
 	if s.stage != mdmFormStagePreview {
@@ -626,167 +722,205 @@ func (s *WindowsMDMOMAURIFormScreen) authorizeMDM() bool {
 	return true
 }
 
-func (s *WindowsMDMOMAURIFormScreen) createCmd() tea.Cmd {
-	token, sess, action := s.writeToken, s.writeSession, s.mdmAction()
-	s.writeToken = nil
-	policyName := s.policyName
-	settings := append([]windows_mdm.OMAURISetting(nil), s.normalized...)
-	mode := s.mode
-	editID := s.editPolicyID
-	return func() tea.Msg {
-		if err := token.Consume(sess, action); err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		client, err := newV2ClientForWindowsMDM()
-		if err != nil {
-			return windowsMDMCreateMsg{err: fmt.Errorf("building v2 client: %w", err)}
-		}
-		ctx := context.Background()
-		tmpl, err := windows_mdm.ResolveOMAURITemplate(ctx, client)
-		if err != nil {
-			return windowsMDMCreateMsg{err: fmt.Errorf("resolving template: %w", err)}
-		}
-		if err := sess.Check(action); err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		body := windows_mdm.BuildOMAURIPolicyBody(policyName, tmpl, settings)
-		var raw []byte
-		if mode == formModeEdit {
-			raw, err = client.Update(ctx, "/policies/"+editID, body)
-		} else {
-			raw, err = client.Create(ctx, "/policies", body)
-		}
-		if err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		id, name := extractPolicyIDName(raw)
-		return windowsMDMCreateMsg{policyID: id, policyName: name}
+func (s *WindowsMDMOMAURIFormScreen) sizeConfirm() {
+	if s.confirm == nil {
+		return
 	}
+	w, h := windowsFormSize(s.width, s.height)
+	s.confirm.SetSize(w, max(h-1, 1))
 }
 
-func (s *WindowsMDMOMAURIFormScreen) handleCreateFinished(msg windowsMDMCreateMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil {
-		s.createErr = msg.err.Error()
-		s.stage = mdmFormStageFailed
-		return s, nil
+// confirmKey feeds a key to the open confirmation and acts on its outcome.
+func (s *WindowsMDMOMAURIFormScreen) confirmKey(msg tea.KeyMsg) tea.Cmd {
+	c := s.confirm
+	c.Update(msg)
+	switch {
+	case s.approved != nil:
+		a := *s.approved
+		s.approved, s.confirm = nil, nil
+		return s.execute(a)
+	case s.discarded:
+		s.discarded, s.discarding, s.confirm = false, false, nil
+		return popCmd()
+	case !c.Confirming():
+		s.confirm, s.discarding = nil, false
+		if s.stage == mdmFormStagePreview {
+			s.stage = mdmFormStageEdit // back to the same draft
+		}
+		s.refocus()
 	}
-	s.policyID = msg.policyID
-	if msg.policyName != "" {
-		s.policyName = msg.policyName
+	return nil
+}
+
+// execute runs the confirmed plan, but only if the form still says what was
+// reviewed: an edit after the plan was shown must not be saved unseen.
+func (s *WindowsMDMOMAURIFormScreen) execute(a session.Action) tea.Cmd {
+	if !windowsSameAction(s.mdmAction(), a) {
+		s.stage = mdmFormStageEdit
+		s.err = "The form changed after the plan was shown; nothing was written. Review it again"
+		return nil
+	}
+	s.stage = mdmFormStageCreating
+	s.seq++
+	name, settings := s.policyName, append([]windows_mdm.OMAURISetting(nil), s.normalized...)
+	editID := ""
+	if s.mode == formModeEdit {
+		editID = s.editPolicyID
+	}
+	write := windowsWriteCmd(s.writeSession, a, s.seq, editID, windows_mdm.ResolveOMAURITemplate,
+		func(t windows_mdm.CustomTemplate) map[string]any {
+			return windows_mdm.BuildOMAURIPolicyBody(name, t, settings)
+		})
+	return tea.Batch(s.spinner.Tick, write)
+}
+
+func (s *WindowsMDMOMAURIFormScreen) handleResult(m windowsMDMCreateMsg) tea.Cmd {
+	if m.seq != s.seq || s.stage != mdmFormStageCreating {
+		return nil // a replayed or stale result
+	}
+	if m.err != nil {
+		s.createErr = m.err.Error()
+		s.stage = mdmFormStageFailed
+		return nil
+	}
+	s.policyID = m.policyID
+	if m.policyName != "" {
+		s.policyName = m.policyName
 	}
 	s.stage = mdmFormStageSuccess
 	// The draft shipped; clear it so the browse screen starts fresh.
-	s.draft.settings = nil
-	return s, nil
+	s.draft.clear()
+	return nil
 }
 
 // ── Rendering ──────────────────────────────────────────────────────
 
 func (s *WindowsMDMOMAURIFormScreen) View() string {
+	w, h := windowsFormSize(s.width, s.height)
+	title := style.Subtitle.Render(clipCells(safe(s.Title()), w))
+	if s.confirm != nil {
+		return title + "\n" + s.confirm.View()
+	}
 	switch s.stage {
 	case mdmFormStageEdit:
-		return s.viewEdit()
-	case mdmFormStagePreview:
-		hint := style.Subtitle.Render("Preview · c to create policy · Esc back to form · j/k scroll")
-		if s.writeSession == nil || s.writeSession.Check(s.writePlan) != nil {
-			hint = style.Subtitle.Render("Writes blocked · Esc to return")
-		}
-		return s.preview.View() + "\n" + hint + "\n" + style.Error.Render(s.writeError)
+		return s.viewEdit(w, h)
 	case mdmFormStageCreating:
 		verb := "Creating"
 		if s.mode == formModeEdit {
 			verb = "Updating"
 		}
-		return fmt.Sprintf("%s %s JumpCloud policy %q…", s.spinner.View(), verb, s.policyName)
+		return strings.Join(append([]string{title}, wrapLines(fmt.Sprintf("%s %s JumpCloud policy %q…", s.spinner.View(), verb, safe(s.policyName)), w, 0, 3)...), "\n")
 	case mdmFormStageSuccess:
-		var b strings.Builder
 		verb := "Policy created."
 		if s.mode == formModeEdit {
 			verb = "Policy updated."
 		}
-		fmt.Fprintln(&b, style.Success.Render(verb))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  ID:   "+s.policyID)
-		fmt.Fprintln(&b, "  Name: "+s.policyName)
-		fmt.Fprintln(&b, "  Kind: Custom MDM (OMA-URI), device-scoped")
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc / Enter to dismiss"))
-		return b.String()
+		out := []string{title, style.Success.Render(verb), ""}
+		out = append(out, wrapLines("ID:   "+safe(s.policyID), w, 2, 2)...)
+		out = append(out, wrapLines("Name: "+safe(s.policyName), w, 2, 2)...)
+		out = append(out, "  Kind: Custom MDM (OMA-URI), device-scoped")
+		return strings.Join(out, "\n")
 	case mdmFormStageFailed:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Error.Render("Failed:"))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+s.createErr)
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc to dismiss"))
-		return b.String()
+		out := []string{title, style.Error.Render("Failed:"), ""}
+		out = append(out, wrapLines(safe(s.createErr), w, 2, maxInt(h-5, 1))...)
+		return strings.Join(out, "\n")
 	}
-	return ""
+	return title
 }
 
-func (s *WindowsMDMOMAURIFormScreen) viewEdit() string {
-	var b strings.Builder
-	fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf(
-		"Custom MDM (OMA-URI) policy — %d setting(s)", len(s.rows))))
-	fmt.Fprintln(&b)
-	fmt.Fprint(&b, mdmFocusMarker(s.focusIdx == 0), " Policy name: ", s.nameInput.View(), "\n\n")
+func (s *WindowsMDMOMAURIFormScreen) viewEdit(w, h int) string {
+	head := fmt.Sprintf("Custom MDM (OMA-URI) policy: %d setting(s)", len(s.rows))
+	top := []string{style.Subtitle.Render(clipCells(head, w))}
+	if s.err != "" {
+		for _, l := range wrapLines(safe(s.err), w, 0, 2) {
+			top = append(top, style.Error.Render(l))
+		}
+	}
 
+	// Detail of the focused row: its whole URI, wrapped, never cut to one line.
+	var bottom []string
+	if r := s.focusedRow(); r != nil {
+		bottom = wrapLines("URI: "+safe(r.setting.URI), w, 0, 3)
+		if r.secret {
+			bottom = append(bottom, style.Help.Render(clipCells("Sensitive: the value is hidden here and in the plan", w)))
+		}
+	}
+
+	var lines []string
+	focusLine := 0
+	nameLine := windowsMarker(s.focusIdx == 0) + "Policy name: " + s.nameInput.View()
+	if s.focusIdx != 0 {
+		nameLine = windowsMarker(false) + "Policy name: " + safe(s.nameInput.Value())
+	}
+	lines = append(lines, clipCells(nameLine, w))
+	labelW := min(max(w*40/100, 14), 44)
 	for i := range s.rows {
-		s.renderRow(&b, i)
+		focused := s.focusIdx == i+1
+		if focused {
+			focusLine = len(lines)
+		}
+		lines = append(lines, s.rowLine(i, focused, w, labelW))
+		if e := s.rows[i].err; e != "" {
+			for _, l := range wrapLines(safe(e), w, 4, 2) {
+				lines = append(lines, style.Error.Render(l))
+			}
+			if focused {
+				focusLine = len(lines) - 1
+			}
+		}
 	}
-
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.Subtitle.Render(
-		"Tab/↑↓ focus · Space toggle/cycle · Ctrl-D remove row"+ifWritable(s.writeSession, " · Ctrl-S submit")+" · Esc cancel"))
-	return b.String()
+	budget := max(h-len(top)-len(bottom), 1)
+	out := append(top, windowLines(lines, focusLine, budget)...)
+	return strings.Join(append(out, bottom...), "\n")
 }
 
-func (s *WindowsMDMOMAURIFormScreen) renderRow(b *strings.Builder, idx int) {
-	r := s.rows[idx]
-	focused := s.focusIdx == idx+1
-	marker := mdmFocusMarker(focused)
-
-	label := truncateTUI(r.setting.Area+"/"+r.setting.Name, 44)
-	fmt.Fprintf(b, "%s %-44s  %s", marker, label, renderWindowsRowValue(r, focused))
+// rowLine is one setting: its label, then its value cut to what is left.
+func (s *WindowsMDMOMAURIFormScreen) rowLine(i int, focused bool, w, labelW int) string {
+	r := &s.rows[i]
+	label := clipCells(safe(r.setting.Area+"/"+r.setting.Name), labelW)
+	pad := strings.Repeat(" ", max(labelW-lipgloss.Width(label), 0))
+	valueW := max(w-2-labelW-2, 4)
+	if r.kind == windowsRowKindText {
+		r.text.Width = max(valueW-2, 1)
+	}
+	line := windowsMarker(focused) + label + pad + "  " + renderWindowsRowValue(*r, focused, valueW)
 	if r.setting.Scope == "user" {
-		fmt.Fprintf(b, "  %s", style.Error.Render("(user-scoped)"))
+		line += " (user)"
 	}
-	if r.err != "" {
-		fmt.Fprintf(b, "  %s", style.Error.Render(r.err))
-	}
-	fmt.Fprintln(b)
+	return clipCells(line, w)
 }
 
-func renderWindowsRowValue(r windowsOMAURIRow, focused bool) string {
+// renderWindowsRowValue is the value cell. A secret row never shows its value
+// unfocused, and a masked input shows only its echo character while focused.
+func renderWindowsRowValue(r windowsOMAURIRow, focused bool, w int) string {
 	switch r.kind {
 	case windowsRowKindText:
 		if focused {
 			return r.text.View()
 		}
 		v := r.text.Value()
-		if v == "" {
+		switch {
+		case v == "":
 			return "(empty)"
+		case r.secret:
+			return "(hidden)"
 		}
-		return v
+		return clipCells(safe(v), w)
 	case windowsRowKindBool:
 		if r.boolValue {
 			return "[true]"
 		}
 		return "[false]"
 	case windowsRowKindEnum:
-		var parts []string
-		for i, opt := range r.options {
-			if i == r.selectedIdx {
-				parts = append(parts, "["+opt.Value+"]")
-			} else {
-				parts = append(parts, opt.Value)
-			}
+		if r.selectedIdx < 0 || r.selectedIdx >= len(r.options) {
+			return ""
 		}
-		line := strings.Join(parts, "  ")
-		if r.selectedIdx >= 0 && r.selectedIdx < len(r.options) && r.options[r.selectedIdx].Description != "" {
-			line += "  " + style.Subtitle.Render("— "+truncateTUI(r.options[r.selectedIdx].Description, 48))
+		o := r.options[r.selectedIdx]
+		line := fmt.Sprintf("[%s] %d/%d", safe(o.Value), r.selectedIdx+1, len(r.options))
+		if o.Description != "" {
+			line += " " + style.Subtitle.Render(safe(o.Description))
 		}
-		return line
+		return clipCells(line, w)
 	}
 	return ""
 }

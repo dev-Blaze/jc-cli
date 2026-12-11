@@ -420,7 +420,7 @@ func guardMDMRig(t *testing.T, kind string) *guardRig {
 		r.plan = func() { s.submit() }
 		r.edit = func() { s.policyName = "changed after plan" }
 		r.cancel = func() { guardFire(s, "esc") }
-		r.confirm = func() tea.Cmd { return guardFire(s, "c") }
+		r.confirm = func() tea.Cmd { return guardFire(s, "y") }
 		return r
 	}
 	s := NewWindowsMDMRegistryFormScreen()
@@ -435,7 +435,7 @@ func guardMDMRig(t *testing.T, kind string) *guardRig {
 	r.plan = func() { s.submit() }
 	r.edit = func() { s.policyName = "changed after plan" }
 	r.cancel = func() { guardFire(s, "esc") }
-	r.confirm = func() tea.Cmd { return guardFire(s, "c") }
+	r.confirm = func() tea.Cmd { return guardFire(s, "y") }
 	return r
 }
 

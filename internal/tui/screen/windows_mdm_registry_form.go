@@ -1,31 +1,32 @@
 package screen
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
-// WindowsMDMRegistryFormScreen authors a JumpCloud "Advanced: Custom
-// Registry Keys" policy (KLA-462) — a free-form row editor (no
-// catalog behind it; registry keys are operator knowledge). Each row
-// is location / value name / type / data; the type cycles through
-// windows_mdm.RegistryRegTypes(). Ctrl-S validates every row through
-// the same NormalizeAndValidateKeys the CLI and MCP use (hive-prefix
-// rejection, 32-bit DWORD range, length limits), then previews and
-// creates via the KLA-459 bridge.
+// WindowsMDMRegistryFormScreen authors a JumpCloud "Advanced: Custom Registry
+// Keys" policy (KLA-462), or edits one: a free-form row editor (no catalog
+// behind it; registry keys are operator knowledge). Each row is location / value
+// name / type / data; the type cycles through windows_mdm.RegistryRegTypes().
+//
+// ctrl+s validates every row through NormalizeAndValidateKeys (hive-prefix
+// rejection, 32-bit DWORD range, length limits), then shows the plan in the
+// shared confirmation; only a lowercase y writes. The data of every row whose
+// key path or value name looks secret is masked while typing and hidden in the
+// plan, decided per row from what is typed, never once per form.
 type WindowsMDMRegistryFormScreen struct {
 	writeSession *session.Session
 	writePlan    session.Action
@@ -34,23 +35,28 @@ type WindowsMDMRegistryFormScreen struct {
 	nameInput    textinput.Model
 	rows         []windowsRegistryRow
 
-	// focusIdx: 0 = policy name; then rows are 3 inputs + 1 cycle
-	// each, addressed as 1 + row*4 + sub (sub: 0 location, 1 value
-	// name, 2 type, 3 data).
+	// focusIdx: 0 = policy name; then rows are 3 inputs + 1 cycle each,
+	// addressed as 1 + row*4 + sub (sub: 0 location, 1 value name, 2 type, 3 data).
 	focusIdx int
 
 	stage formStage
 
-	// mode selects between create (POST) and edit (PUT) — set by
-	// NewWindowsMDMRegistryFormScreenForEdit.
+	// mode selects between create (POST) and edit (PUT).
 	mode         formMode
 	editPolicyID string
+	// The edit baseline: what was loaded, for Dirty and the plan's before side.
+	origName string
+	origRows []windows_mdm.RegistryKey
 
-	preview      viewport.Model
-	previewReady bool
-	normalized   []windows_mdm.RegistryKey
+	confirm    *component.Confirm
+	approved   *session.Action
+	discarding bool
+	discarded  bool
+	normalized []windows_mdm.RegistryKey
 
+	seq        int
 	spinner    spinner.Model
+	err        string
 	createErr  string
 	policyID   string
 	policyName string
@@ -58,8 +64,7 @@ type WindowsMDMRegistryFormScreen struct {
 	width, height int
 }
 
-// windowsRegistryRow is one registry key row: three text inputs and a
-// type cycle.
+// windowsRegistryRow is one registry key row: three text inputs and a type cycle.
 type windowsRegistryRow struct {
 	location textinput.Model
 	name     textinput.Model
@@ -81,6 +86,21 @@ func newWindowsRegistryRow() windowsRegistryRow {
 	return windowsRegistryRow{location: loc, name: name, data: data}
 }
 
+// secret decides from what is typed now whether this row's data is hidden.
+func (r windowsRegistryRow) secret() bool {
+	return windowsRegistrySecret(windows_mdm.RegistryKey{Location: r.location.Value(), ValueName: r.name.Value()})
+}
+
+// mask hides the data input's echo while the row is secret. It runs after every
+// edit, so typing a secret-looking name masks the data typed before it too.
+func (r *windowsRegistryRow) mask() {
+	if r.secret() {
+		r.data.EchoMode, r.data.EchoCharacter = textinput.EchoPassword, '*'
+	} else {
+		r.data.EchoMode = textinput.EchoNormal
+	}
+}
+
 // NewWindowsMDMRegistryFormScreen starts with one empty row.
 func NewWindowsMDMRegistryFormScreen() *WindowsMDMRegistryFormScreen {
 	name := textinput.New()
@@ -91,24 +111,19 @@ func NewWindowsMDMRegistryFormScreen() *WindowsMDMRegistryFormScreen {
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
 
-	s := &WindowsMDMRegistryFormScreen{
-		nameInput: name,
-		rows:      []windowsRegistryRow{newWindowsRegistryRow()},
-		spinner:   sp,
-	}
+	s := &WindowsMDMRegistryFormScreen{nameInput: name, rows: []windowsRegistryRow{newWindowsRegistryRow()}, spinner: sp}
 	s.refocus()
 	return s
 }
 
-// NewWindowsMDMRegistryFormScreenForEdit builds the row editor
-// pre-populated from a decoded Custom Registry Keys policy; submit
-// routes to PUT /policies/{id}.
+// NewWindowsMDMRegistryFormScreenForEdit builds the row editor pre-populated
+// from a decoded Custom Registry Keys policy; submit routes to PUT /policies/{id}.
 func NewWindowsMDMRegistryFormScreenForEdit(decoded windows_mdm.DecodedPolicy) *WindowsMDMRegistryFormScreen {
 	s := NewWindowsMDMRegistryFormScreen()
 	s.mode = formModeEdit
 	s.editPolicyID = decoded.PolicyID
 	s.nameInput.SetValue(decoded.PolicyName)
-	s.policyName = decoded.PolicyName
+	s.policyName, s.origName = decoded.PolicyName, decoded.PolicyName
 
 	types := windows_mdm.RegistryRegTypes()
 	rows := make([]windowsRegistryRow, 0, len(decoded.Keys))
@@ -123,9 +138,11 @@ func NewWindowsMDMRegistryFormScreenForEdit(decoded windows_mdm.DecodedPolicy) *
 				break
 			}
 		}
+		r.mask()
 		rows = append(rows, r)
 	}
 	s.rows = rows
+	s.origRows = s.collectKeys()
 	s.refocus()
 	return s
 }
@@ -134,14 +151,29 @@ func (s *WindowsMDMRegistryFormScreen) Title() string {
 	if s.mode == formModeEdit {
 		return "Edit: Windows registry policy"
 	}
-	return "Author: Windows registry policy"
+	return "Windows Registry Policy"
+}
+
+func (s *WindowsMDMRegistryFormScreen) SetSession(v *session.Session) {
+	s.writeSession = v
+	s.writeToken = nil
+}
+
+func (s *WindowsMDMRegistryFormScreen) argv() []string {
+	if s.mode == formModeEdit {
+		return policyUpdArgv
+	}
+	return regCreateArgv
+}
+
+func (s *WindowsMDMRegistryFormScreen) writeOK() bool {
+	return windowsWriteOK(s.writeSession, s.argv()...)
 }
 
 // slotCount is the total number of focusable slots.
 func (s *WindowsMDMRegistryFormScreen) slotCount() int { return 1 + len(s.rows)*4 }
 
-// slotFor decodes focusIdx into (row, sub); row == -1 means the name
-// input.
+// slotFor decodes focusIdx into (row, sub); row == -1 means the name input.
 func (s *WindowsMDMRegistryFormScreen) slotFor(focusIdx int) (row, sub int) {
 	if focusIdx <= 0 {
 		return -1, 0
@@ -150,7 +182,7 @@ func (s *WindowsMDMRegistryFormScreen) slotFor(focusIdx int) (row, sub int) {
 }
 
 func (s *WindowsMDMRegistryFormScreen) TextInputActive() bool {
-	if s.stage != mdmFormStageEdit {
+	if s.stage != mdmFormStageEdit || s.confirm != nil {
 		return false
 	}
 	row, sub := s.slotFor(s.focusIdx)
@@ -160,19 +192,45 @@ func (s *WindowsMDMRegistryFormScreen) TextInputActive() bool {
 	return sub != 2 // every sub-slot except the type cycle is a text input
 }
 
+// Confirming reports the plan or discard prompt, which owns the next key.
+func (s *WindowsMDMRegistryFormScreen) Confirming() bool { return s.confirm != nil }
+
+// Busy is true while the write is in flight.
+func (s *WindowsMDMRegistryFormScreen) Busy() bool { return s.stage == mdmFormStageCreating }
+
+// Dirty is true when leaving would lose typed work: anything beyond the empty
+// starting form (create), or any difference from the loaded policy (edit).
+func (s *WindowsMDMRegistryFormScreen) Dirty() bool {
+	if s.stage == mdmFormStageSuccess || s.stage == mdmFormStageCreating {
+		return false
+	}
+	keys := s.collectKeys()
+	if s.mode != formModeEdit {
+		types := windows_mdm.RegistryRegTypes()
+		if strings.TrimSpace(s.nameInput.Value()) != "" || len(keys) > 1 {
+			return true
+		}
+		k := keys[0]
+		return k.Location != "" || k.ValueName != "" || k.Data != "" || k.RegType != types[0]
+	}
+	if strings.TrimSpace(s.nameInput.Value()) != s.origName || len(keys) != len(s.origRows) {
+		return true
+	}
+	for i := range keys {
+		if keys[i] != s.origRows[i] {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *WindowsMDMRegistryFormScreen) Init() tea.Cmd { return textinput.Blink }
 
 func (s *WindowsMDMRegistryFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
-		if !s.previewReady {
-			s.preview = viewport.New(m.Width, m.Height-4)
-			s.previewReady = true
-		} else {
-			s.preview.Width = m.Width
-			s.preview.Height = m.Height - 4
-		}
+		s.sizeConfirm()
 		return s, nil
 
 	case spinner.TickMsg:
@@ -184,88 +242,94 @@ func (s *WindowsMDMRegistryFormScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		return s, nil
 
 	case windowsMDMCreateMsg:
-		if m.err != nil {
-			s.createErr = m.err.Error()
-			s.stage = mdmFormStageFailed
-			return s, nil
-		}
-		s.policyID = m.policyID
-		if m.policyName != "" {
-			s.policyName = m.policyName
-		}
-		s.stage = mdmFormStageSuccess
-		return s, nil
+		return s, s.handleResult(m)
 
 	case tea.KeyMsg:
-		return s.handleKey(m)
-	}
-	return s, nil
-}
-
-func (s *WindowsMDMRegistryFormScreen) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch s.stage {
-	case mdmFormStageEdit:
-		return s.handleKeyEdit(msg)
-	case mdmFormStagePreview:
-		switch msg.String() {
-		case "esc":
-			s.stage = mdmFormStageEdit
+		if s.stage == mdmFormStageCreating {
 			return s, nil
-		case "c":
-			return s.startCreate()
 		}
-		var cmd tea.Cmd
-		s.preview, cmd = s.preview.Update(msg)
-		return s, cmd
-	case mdmFormStageSuccess, mdmFormStageFailed:
-		switch msg.String() {
-		case "esc", "enter":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
+		if s.confirm != nil {
+			return s, s.confirmKey(m)
+		}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
+		}
+		if s.stage == mdmFormStageEdit {
+			return s, s.routeFocused(m)
 		}
 	}
 	return s, nil
 }
 
-func (s *WindowsMDMRegistryFormScreen) handleKeyEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "ctrl+s":
-		if !writable(s.writeSession) {
-			return s, writeBlockedFlash(s.writeSession, "")
-		}
-		return s.submit()
-	case "ctrl+n":
-		s.rows = append(s.rows, newWindowsRegistryRow())
-		// Jump focus to the new row's location field.
-		s.focusIdx = 1 + (len(s.rows)-1)*4
-		s.refocus()
-		return s, nil
-	case "ctrl+d":
-		return s.removeFocusedRow()
-	case "tab", "down":
-		s.advanceFocus(1)
-		return s, nil
-	case "shift+tab", "up":
-		s.advanceFocus(-1)
-		return s, nil
+// Bindings are the keys of the current state only.
+func (s *WindowsMDMRegistryFormScreen) Bindings() []binding.Binding {
+	switch {
+	case s.stage == mdmFormStageCreating:
+		return []binding.Binding{hid(teach("Saving, wait for it to finish"), nil, "esc", "ctrl+o")}
+	case s.confirm != nil:
+		return windowsConfirmBindings(s.confirm, s.confirmKey)
+	case s.stage == mdmFormStageSuccess:
+		return []binding.Binding{adv(groupNav, 90, "esc", "done", []string{"esc", "enter"}, popCmd, nil)}
+	case s.stage == mdmFormStageFailed:
+		return []binding.Binding{
+			adv(groupAct, 90, "enter", "back to form", []string{"enter"}, func() tea.Cmd { s.stage, s.err = mdmFormStageEdit, ""; s.refocus(); return nil }, nil),
+			adv(groupNav, 50, "esc", "leave", []string{"esc"}, popCmd, nil)}
+	case s.stage != mdmFormStageEdit:
+		return nil
 	}
-	return s.routeFocused(msg)
+	row, sub := s.slotFor(s.focusIdx)
+	return []binding.Binding{
+		adv(groupAct, 100, "ctrl+s", "submit", []string{"ctrl+s"}, s.submit, s.writeOK),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.writeSession, "") }, func() bool { return !s.writeOK() }, "ctrl+s"),
+		adv(groupNav, 90, "tab", "next", []string{"tab", "down"}, func() tea.Cmd { s.advanceFocus(1); return nil }, nil),
+		adv(groupNav, 80, "shift+tab", "prev", []string{"shift+tab", "up"}, func() tea.Cmd { s.advanceFocus(-1); return nil }, nil),
+		adv(groupAct, 85, "left/right", "type", []string{"left", "right", " ", "space"}, s.cycleType, func() bool { return row >= 0 && sub == 2 }),
+		adv(groupAct, 70, "ctrl+n", "add key", []string{"ctrl+n"}, s.addRow, nil),
+		adv(groupAct, 60, "ctrl+d", "remove key", []string{"ctrl+d"}, s.removeFocusedRow, func() bool { return row >= 0 && len(s.rows) > 1 }),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, s.leave, nil),
+		hid(s.leave, nil, "ctrl+o"),
+	}
 }
 
-func (s *WindowsMDMRegistryFormScreen) removeFocusedRow() (tea.Model, tea.Cmd) {
+// leave goes back, asking first when typed work would be lost.
+func (s *WindowsMDMRegistryFormScreen) leave() tea.Cmd {
+	if !s.Dirty() {
+		return popCmd()
+	}
+	s.confirm = component.NewSimpleConfirm("Discard changes?", func() { s.discarded = true })
+	s.discarding = true
+	s.sizeConfirm()
+	return nil
+}
+
+func (s *WindowsMDMRegistryFormScreen) addRow() tea.Cmd {
+	s.rows = append(s.rows, newWindowsRegistryRow())
+	// Jump focus to the new row's location field.
+	s.focusIdx = 1 + (len(s.rows)-1)*4
+	s.refocus()
+	return nil
+}
+
+func (s *WindowsMDMRegistryFormScreen) cycleType() tea.Cmd {
+	// wrapping, so the key always does something
+	if row, sub := s.slotFor(s.focusIdx); row >= 0 && row < len(s.rows) && sub == 2 {
+		s.rows[row].typeIdx = (s.rows[row].typeIdx + 1) % len(windows_mdm.RegistryRegTypes())
+	}
+	return nil
+}
+
+func (s *WindowsMDMRegistryFormScreen) removeFocusedRow() tea.Cmd {
 	row, _ := s.slotFor(s.focusIdx)
 	if row < 0 || row >= len(s.rows) || len(s.rows) == 1 {
-		// Keep at least one row — an empty policy can't be authored,
-		// and popping the last row would strand focus.
-		return s, nil
+		// Keep at least one row: an empty policy can't be authored.
+		return nil
 	}
 	s.rows = append(s.rows[:row], s.rows[row+1:]...)
 	if s.focusIdx >= s.slotCount() {
 		s.focusIdx = s.slotCount() - 1
 	}
 	s.refocus()
-	return s, nil
+	return nil
 }
 
 func (s *WindowsMDMRegistryFormScreen) advanceFocus(delta int) {
@@ -299,15 +363,15 @@ func (s *WindowsMDMRegistryFormScreen) refocus() {
 	}
 }
 
-func (s *WindowsMDMRegistryFormScreen) routeFocused(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (s *WindowsMDMRegistryFormScreen) routeFocused(msg tea.KeyMsg) tea.Cmd {
 	row, sub := s.slotFor(s.focusIdx)
 	if row == -1 {
 		var cmd tea.Cmd
 		s.nameInput, cmd = s.nameInput.Update(msg)
-		return s, cmd
+		return cmd
 	}
 	if row >= len(s.rows) {
-		return s, nil
+		return nil
 	}
 	r := &s.rows[row]
 	var cmd tea.Cmd
@@ -316,22 +380,11 @@ func (s *WindowsMDMRegistryFormScreen) routeFocused(msg tea.KeyMsg) (tea.Model, 
 		r.location, cmd = r.location.Update(msg)
 	case 1:
 		r.name, cmd = r.name.Update(msg)
-	case 2:
-		types := windows_mdm.RegistryRegTypes()
-		switch msg.String() {
-		case "left", "h":
-			if r.typeIdx > 0 {
-				r.typeIdx--
-			}
-		case "right", "l", " ", "space":
-			if r.typeIdx < len(types)-1 {
-				r.typeIdx++
-			}
-		}
 	case 3:
 		r.data, cmd = r.data.Update(msg)
 	}
-	return s, cmd
+	r.mask()
+	return cmd
 }
 
 func (s *WindowsMDMRegistryFormScreen) collectKeys() []windows_mdm.RegistryKey {
@@ -348,13 +401,19 @@ func (s *WindowsMDMRegistryFormScreen) collectKeys() []windows_mdm.RegistryKey {
 	return keys
 }
 
-func (s *WindowsMDMRegistryFormScreen) submit() (tea.Model, tea.Cmd) {
+// submit validates every row and either surfaces per-row errors or opens the
+// plan. Nothing is written until the plan is confirmed.
+func (s *WindowsMDMRegistryFormScreen) submit() tea.Cmd {
+	if !s.writeOK() {
+		return writeBlockedFlash(s.writeSession, "")
+	}
 	name := strings.TrimSpace(s.nameInput.Value())
 	if name == "" {
 		name = "Windows registry policy"
 		s.nameInput.SetValue(name)
 	}
 	s.policyName = name
+	s.err = ""
 
 	for i := range s.rows {
 		s.rows[i].err = ""
@@ -374,41 +433,50 @@ func (s *WindowsMDMRegistryFormScreen) submit() (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return s, nil
+		return nil
 	}
-
 	s.normalized = normalized
-	var b strings.Builder
-	fmt.Fprintf(&b, "Policy: %s\n", s.policyName)
-	fmt.Fprintf(&b, "Template: %s (resolved on create)\n", windows_mdm.TemplateNameRegistry)
-	fmt.Fprintf(&b, "Registry keys (%d, all under HKLM):\n\n", len(normalized))
-	for _, k := range normalized {
-		fmt.Fprintf(&b, "  %s\\%s\n    = %s (%s)\n", k.Location, k.ValueName, k.Data, k.RegType)
+	if s.mode == formModeEdit && !s.Dirty() {
+		return tea.Batch(flashCmd("No changes to save", component.Info), popCmd())
 	}
-	// The reviewed summary never renders secret policy values.
-	s.preview.GotoTop()
 	s.writePlan = s.mdmAction()
-	s.preview.SetContent(fmt.Sprintf("%s\nTarget: %s\n%s", strings.Join(s.writePlan.Argv, " "), strings.Join(s.writePlan.Targets, ", "), s.writePlan.Preview))
+	if err := s.writeSession.Check(s.writePlan); err != nil {
+		s.err = "Write blocked: " + err.Error()
+		return nil
+	}
+	var before []byte
+	if s.mode == formModeEdit {
+		before = registryPayload(s.origName, s.origRows).JSON
+	}
+	s.confirm = windowsConfirm(s.writeSession, s.writePlan, before, s.policyName, s.sensitivePaths(),
+		func(a session.Action) { s.approved = &a })
 	s.stage = mdmFormStagePreview
-	return s, nil
+	s.sizeConfirm()
+	return nil
 }
 
-func (s *WindowsMDMRegistryFormScreen) SetSession(v *session.Session) {
-	s.writeSession = v
-	s.writeToken = nil
+// sensitivePaths is the union of the new and previous payload's hidden data.
+func (s *WindowsMDMRegistryFormScreen) sensitivePaths() []string {
+	after := registryPayload(s.policyName, s.normalized).Sensitive
+	if s.mode != formModeEdit {
+		return after
+	}
+	return union(after, registryPayload(s.origName, s.origRows).Sensitive)
 }
 
+// mdmAction is the reviewed action: the exact payload plus the paths whose data
+// must never render.
 func (s *WindowsMDMRegistryFormScreen) mdmAction() session.Action {
-	argv := []string{"jc", "windows-mdm", "registry", "create-policy"}
 	target := s.policyName
 	if s.mode == formModeEdit {
-		argv = []string{"jc", "policies", "update"}
 		target = s.editPolicyID
 	}
-	plan, _ := json.Marshal([]any{s.policyName, s.normalized, s.mode, s.editPolicyID})
-	return session.NewAction(argv, []string{target}, plan)
+	return session.NewAction(s.argv(), []string{target}, registryPayload(s.policyName, s.normalized).JSON, s.sensitivePaths()...)
 }
 
+// authorizeMDM re-checks that the screen still holds the reviewed plan and that
+// the session authorizes it; the direct check the guard tests use. The write
+// itself goes through Plan.Execute and the single-use write command.
 func (s *WindowsMDMRegistryFormScreen) authorizeMDM() bool {
 	s.writeToken = nil
 	if s.stage != mdmFormStagePreview {
@@ -434,115 +502,153 @@ func (s *WindowsMDMRegistryFormScreen) authorizeMDM() bool {
 	return true
 }
 
-// Confirming reports the plan preview, which owns the next key.
-func (s *WindowsMDMRegistryFormScreen) Confirming() bool { return s.stage == mdmFormStagePreview }
+func (s *WindowsMDMRegistryFormScreen) sizeConfirm() {
+	if s.confirm == nil {
+		return
+	}
+	w, h := windowsFormSize(s.width, s.height)
+	s.confirm.SetSize(w, max(h-1, 1))
+}
 
-func (s *WindowsMDMRegistryFormScreen) startCreate() (tea.Model, tea.Cmd) {
-	if !s.authorizeMDM() {
-		if !writable(s.writeSession) {
-			return s, writeBlockedFlash(s.writeSession, "")
+func (s *WindowsMDMRegistryFormScreen) confirmKey(msg tea.KeyMsg) tea.Cmd {
+	c := s.confirm
+	c.Update(msg)
+	switch {
+	case s.approved != nil:
+		a := *s.approved
+		s.approved, s.confirm = nil, nil
+		return s.execute(a)
+	case s.discarded:
+		s.discarded, s.discarding, s.confirm = false, false, nil
+		return popCmd()
+	case !c.Confirming():
+		s.confirm, s.discarding = nil, false
+		if s.stage == mdmFormStagePreview {
+			s.stage = mdmFormStageEdit // back to the same draft
 		}
-		return s, nil
+		s.refocus()
+	}
+	return nil
+}
+
+// execute runs the confirmed plan, but only if the form still says what was
+// reviewed.
+func (s *WindowsMDMRegistryFormScreen) execute(a session.Action) tea.Cmd {
+	if !windowsSameAction(s.mdmAction(), a) {
+		s.stage = mdmFormStageEdit
+		s.err = "The form changed after the plan was shown; nothing was written. Review it again"
+		return nil
 	}
 	s.stage = mdmFormStageCreating
-	return s, tea.Batch(s.spinner.Tick, s.createCmd())
-}
-func (s *WindowsMDMRegistryFormScreen) createCmd() tea.Cmd {
-	token, sess, action := s.writeToken, s.writeSession, s.mdmAction()
-	s.writeToken = nil
-	policyName := s.policyName
-	keys := append([]windows_mdm.RegistryKey(nil), s.normalized...)
-	mode := s.mode
-	editID := s.editPolicyID
-	return func() tea.Msg {
-		if err := token.Consume(sess, action); err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		client, err := newV2ClientForWindowsMDM()
-		if err != nil {
-			return windowsMDMCreateMsg{err: fmt.Errorf("building v2 client: %w", err)}
-		}
-		ctx := context.Background()
-		tmpl, err := windows_mdm.ResolveRegistryTemplate(ctx, client)
-		if err != nil {
-			return windowsMDMCreateMsg{err: fmt.Errorf("resolving template: %w", err)}
-		}
-		if err := sess.Check(action); err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		body := windows_mdm.BuildRegistryPolicyBody(policyName, tmpl, keys)
-		var raw []byte
-		if mode == formModeEdit {
-			raw, err = client.Update(ctx, "/policies/"+editID, body)
-		} else {
-			raw, err = client.Create(ctx, "/policies", body)
-		}
-		if err != nil {
-			return windowsMDMCreateMsg{err: err}
-		}
-		id, name := extractPolicyIDName(raw)
-		return windowsMDMCreateMsg{policyID: id, policyName: name}
+	s.seq++
+	name, keys := s.policyName, append([]windows_mdm.RegistryKey(nil), s.normalized...)
+	editID := ""
+	if s.mode == formModeEdit {
+		editID = s.editPolicyID
 	}
+	write := windowsWriteCmd(s.writeSession, a, s.seq, editID, windows_mdm.ResolveRegistryTemplate,
+		func(t windows_mdm.CustomTemplate) map[string]any {
+			return windows_mdm.BuildRegistryPolicyBody(name, t, keys)
+		})
+	return tea.Batch(s.spinner.Tick, write)
+}
+
+func (s *WindowsMDMRegistryFormScreen) handleResult(m windowsMDMCreateMsg) tea.Cmd {
+	if m.seq != s.seq || s.stage != mdmFormStageCreating {
+		return nil // a replayed or stale result
+	}
+	if m.err != nil {
+		s.createErr = m.err.Error()
+		s.stage = mdmFormStageFailed
+		return nil
+	}
+	s.policyID = m.policyID
+	if m.policyName != "" {
+		s.policyName = m.policyName
+	}
+	s.stage = mdmFormStageSuccess
+	return nil
 }
 
 // ── Rendering ──────────────────────────────────────────────────────
 
 func (s *WindowsMDMRegistryFormScreen) View() string {
+	w, h := windowsFormSize(s.width, s.height)
+	title := style.Subtitle.Render(clipCells(safe(s.Title()), w))
+	if s.confirm != nil {
+		return title + "\n" + s.confirm.View()
+	}
 	switch s.stage {
 	case mdmFormStageEdit:
-		return s.viewEdit()
-	case mdmFormStagePreview:
-		hint := style.Subtitle.Render("Preview · c to create policy · Esc back to form · j/k scroll")
-		if s.writeSession == nil || s.writeSession.Check(s.writePlan) != nil {
-			hint = style.Subtitle.Render("Writes blocked · Esc to return")
-		}
-		return s.preview.View() + "\n" + hint + "\n" + style.Error.Render(s.writeError)
+		return s.viewEdit(w, h)
 	case mdmFormStageCreating:
 		verb := "Creating"
 		if s.mode == formModeEdit {
 			verb = "Updating"
 		}
-		return fmt.Sprintf("%s %s JumpCloud policy %q…", s.spinner.View(), verb, s.policyName)
+		return strings.Join(append([]string{title}, wrapLines(fmt.Sprintf("%s %s JumpCloud policy %q…", s.spinner.View(), verb, safe(s.policyName)), w, 0, 3)...), "\n")
 	case mdmFormStageSuccess:
-		var b strings.Builder
 		verb := "Policy created."
 		if s.mode == formModeEdit {
 			verb = "Policy updated."
 		}
-		fmt.Fprintln(&b, style.Success.Render(verb))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  ID:   "+s.policyID)
-		fmt.Fprintln(&b, "  Name: "+s.policyName)
-		fmt.Fprintln(&b, "  Kind: Custom Registry Keys (HKLM), device-scoped")
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc / Enter to dismiss"))
-		return b.String()
+		out := []string{title, style.Success.Render(verb), ""}
+		out = append(out, wrapLines("ID:   "+safe(s.policyID), w, 2, 2)...)
+		out = append(out, wrapLines("Name: "+safe(s.policyName), w, 2, 2)...)
+		out = append(out, "  Kind: Custom Registry Keys (HKLM), device-scoped")
+		return strings.Join(out, "\n")
 	case mdmFormStageFailed:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Error.Render("Failed:"))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+s.createErr)
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc to dismiss"))
-		return b.String()
+		out := []string{title, style.Error.Render("Failed:"), ""}
+		out = append(out, wrapLines(safe(s.createErr), w, 2, maxInt(h-5, 1))...)
+		return strings.Join(out, "\n")
 	}
-	return ""
+	return title
 }
 
-func (s *WindowsMDMRegistryFormScreen) viewEdit() string {
+func (s *WindowsMDMRegistryFormScreen) viewEdit(w, h int) string {
 	types := windows_mdm.RegistryRegTypes()
-	var b strings.Builder
-	fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf(
-		"Custom Registry Keys policy — %d row(s), all under HKEY_LOCAL_MACHINE (hive implied)", len(s.rows))))
-	fmt.Fprintln(&b)
-	fmt.Fprint(&b, mdmFocusMarker(s.focusIdx == 0), " Policy name: ", s.nameInput.View(), "\n\n")
+	head := fmt.Sprintf("Custom Registry Keys policy: %d key(s), all under HKLM", len(s.rows))
+	top := []string{style.Subtitle.Render(clipCells(head, w))}
+	if s.err != "" {
+		for _, l := range wrapLines(safe(s.err), w, 0, 2) {
+			top = append(top, style.Error.Render(l))
+		}
+	}
 
-	for i, r := range s.rows {
+	// Detail of the focused row: its whole path, wrapped, never cut to one line.
+	var bottom []string
+	if row, _ := s.slotFor(s.focusIdx); row >= 0 && row < len(s.rows) {
+		r := s.rows[row]
+		bottom = wrapLines(`HKLM\`+safe(strings.TrimSpace(r.location.Value()))+`\`+safe(strings.TrimSpace(r.name.Value())), w, 0, 3)
+		if r.secret() {
+			bottom = append(bottom, style.Help.Render(clipCells("Sensitive: the data is hidden here and in the plan", w)))
+		}
+	}
+
+	var lines []string
+	focusLine := 0
+	focusAt := func(slot int) {
+		if s.focusIdx == slot {
+			focusLine = len(lines) - 1
+		}
+	}
+	lines = append(lines, clipCells(windowsMarker(s.focusIdx == 0)+"Policy name: "+s.nameView(), w))
+	focusAt(0)
+	const labelW = 12
+	valueW := max(w-2-labelW, 4)
+	for i := range s.rows {
+		r := &s.rows[i]
 		base := 1 + i*4
-		fmt.Fprintln(&b, style.SectionHeader.Render(fmt.Sprintf("Key %d", i+1)))
-		fmt.Fprintf(&b, "%s Location:   %s\n", mdmFocusMarker(s.focusIdx == base), s.renderTextSlot(r.location, s.focusIdx == base))
-		fmt.Fprintf(&b, "%s Value name: %s\n", mdmFocusMarker(s.focusIdx == base+1), s.renderTextSlot(r.name, s.focusIdx == base+1))
-
+		lines = append(lines, style.SectionHeader.Render(clipCells(fmt.Sprintf("Key %d", i+1), w)))
+		slot := func(sub int, label, value string) {
+			lines = append(lines, clipCells(windowsMarker(s.focusIdx == base+sub)+fmt.Sprintf("%-*s", labelW, label)+value, w))
+			focusAt(base + sub)
+		}
+		for _, in := range []*textinput.Model{&r.location, &r.name, &r.data} {
+			in.Width = max(valueW-2, 1)
+		}
+		slot(0, "Location:", s.textView(r.location, s.focusIdx == base, false, valueW))
+		slot(1, "Value name:", s.textView(r.name, s.focusIdx == base+1, false, valueW))
 		var parts []string
 		for j, t := range types {
 			if j == r.typeIdx {
@@ -551,26 +657,41 @@ func (s *WindowsMDMRegistryFormScreen) viewEdit() string {
 				parts = append(parts, t)
 			}
 		}
-		fmt.Fprintf(&b, "%s Type:       %s\n", mdmFocusMarker(s.focusIdx == base+2), strings.Join(parts, "  "))
-		fmt.Fprintf(&b, "%s Data:       %s\n", mdmFocusMarker(s.focusIdx == base+3), s.renderTextSlot(r.data, s.focusIdx == base+3))
+		slot(2, "Type:", strings.Join(parts, " "))
+		slot(3, "Data:", s.textView(r.data, s.focusIdx == base+3, r.secret(), valueW))
 		if r.err != "" {
-			fmt.Fprintln(&b, "  "+style.Error.Render(r.err))
+			for _, l := range wrapLines(safe(r.err), w, 2, 2) {
+				lines = append(lines, style.Error.Render(l))
+			}
+			if s.focusIdx >= base && s.focusIdx < base+4 {
+				focusLine = len(lines) - 1
+			}
 		}
-		fmt.Fprintln(&b)
 	}
-
-	fmt.Fprintln(&b, style.Subtitle.Render(
-		"Tab/↑↓ focus · Space cycle type · Ctrl-N add key · Ctrl-D remove key"+ifWritable(s.writeSession, " · Ctrl-S submit")+" · Esc cancel"))
-	return b.String()
+	budget := max(h-len(top)-len(bottom), 1)
+	out := append(top, windowLines(lines, focusLine, budget)...)
+	return strings.Join(append(out, bottom...), "\n")
 }
 
-func (s *WindowsMDMRegistryFormScreen) renderTextSlot(ti textinput.Model, focused bool) string {
+func (s *WindowsMDMRegistryFormScreen) nameView() string {
+	if s.focusIdx == 0 {
+		return s.nameInput.View()
+	}
+	return safe(s.nameInput.Value())
+}
+
+// textView is one input cell. Unfocused text is untrusted (a loaded policy), and
+// unfocused secret data is never shown.
+func (s *WindowsMDMRegistryFormScreen) textView(ti textinput.Model, focused, secret bool, w int) string {
 	if focused {
 		return ti.View()
 	}
-	v := ti.Value()
-	if v == "" {
+	switch v := ti.Value(); {
+	case v == "":
 		return style.DimRow.Render("(empty)")
+	case secret:
+		return "(hidden)"
+	default:
+		return clipCells(safe(v), w)
 	}
-	return v
 }

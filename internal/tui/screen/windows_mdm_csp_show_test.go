@@ -15,7 +15,6 @@ func TestWindowsCSPShow_RendersMetadata(t *testing.T) {
 		"./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera",
 		"Allowed values (ENUM)",
 		"Not allowed.",
-		"a add to draft",
 	} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view missing %q:\n%s", want, view)
@@ -27,6 +26,7 @@ func TestWindowsCSPShow_AddToDraft(t *testing.T) {
 	settings := testCSPSettings()
 	draft := &windowsMDMDraft{}
 	s := NewWindowsMDMCSPShowScreen(settings[0], draft)
+	s.SetSession(mdmTestSession())
 
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
 	if len(draft.settings) != 1 {
@@ -47,6 +47,7 @@ func TestWindowsCSPShow_ADMXRefusedLoudly(t *testing.T) {
 	settings := testCSPSettings()
 	draft := &windowsMDMDraft{}
 	s := NewWindowsMDMCSPShowScreen(settings[2], draft) // ADMX_Sample/LegacyThing
+	s.SetSession(mdmTestSession())
 
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
 	if len(draft.settings) != 0 {
@@ -65,6 +66,7 @@ func TestWindowsCSPShow_UserScopeWarnsOnAdd(t *testing.T) {
 	settings := testCSPSettings()
 	draft := &windowsMDMDraft{}
 	s := NewWindowsMDMCSPShowScreen(settings[3], draft) // user-scoped
+	s.SetSession(mdmTestSession())
 
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
 	if len(draft.settings) != 1 {
@@ -78,13 +80,12 @@ func TestWindowsCSPShow_UserScopeWarnsOnAdd(t *testing.T) {
 func TestWindowsCSPShow_AuthorRequiresDraft(t *testing.T) {
 	settings := testCSPSettings()
 	s := NewWindowsMDMCSPShowScreen(settings[0], &windowsMDMDraft{})
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if cmd != nil || !s.noteIsErr {
-		t.Error("c on empty draft should inline-error, not push")
+	s.SetSession(mdmTestSession())
+	if f := t52Flash(t52Key(s, "c")); !strings.Contains(f, "Draft is empty") {
+		t.Errorf("c on empty draft should flash, got %q", f)
 	}
 	s.draft.add(settings[0])
-	_, cmd = s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if cmd == nil {
+	if _, ok := t52Push(t52Key(s, "c")).(*WindowsMDMOMAURIFormScreen); !ok {
 		t.Error("c with a draft should push the form")
 	}
 }
@@ -98,6 +99,7 @@ func TestWindowsCSPShow_RequiresInstanceRefusedFromDraft(t *testing.T) {
 	setting.RequiresInstance = true
 	draft := &windowsMDMDraft{}
 	s := NewWindowsMDMCSPShowScreen(setting, draft)
+	s.SetSession(mdmTestSession())
 	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
 	if len(draft.settings) != 0 {
 		t.Fatal("requires-instance setting must not enter the draft")

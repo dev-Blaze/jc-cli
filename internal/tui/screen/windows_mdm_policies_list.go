@@ -7,68 +7,81 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
-// WindowsMDMPoliciesListScreen lists existing JumpCloud Windows
-// custom policies (Custom MDM (OMA-URI) + Custom Registry Keys) —
-// the edit counterpart to the CSP browse/create flow (KLA-464),
-// mirroring apple_mdm_policies_list.go. Drilling in fetches +
-// decodes the policy and opens the matching form pre-populated for
-// a PUT.
+// WindowsMDMPoliciesListScreen lists existing JumpCloud Windows custom policies
+// (Custom MDM (OMA-URI) + Custom Registry Keys), the edit counterpart to the CSP
+// browse/create flow (KLA-464). Enter fetches and decodes the policy and opens
+// the matching form pre-populated for a PUT; under a read_only session the same
+// key only views it, since the form's save key is hidden there.
 type WindowsMDMPoliciesListScreen struct {
-	all       []windowsPolicyRow
-	filtered  []windowsPolicyRow
-	cursor    int
-	filter    textinput.Model
-	filtering bool
-	width     int
-	height    int
+	list *component.PickList[windowsPolicyRow]
+	all  []windowsPolicyRow
+
+	width, height int
 
 	loading bool
-	err     string
-
+	err     string // message; loadErr is the typed cause
+	loadErr error
 	spinner spinner.Model
+	frame   int
+	session *session.Session
 
+	// drilling is a decode in flight (a read). gen drops the answer of a decode
+	// the operator cancelled.
 	drilling      bool
 	drillingError string
+	gen           int
 }
 
-// windowsPolicyRow is one list entry — kept tiny; the values aren't
-// decoded until the operator drills in.
+// windowsPolicyRow is one list entry, kept tiny; values aren't decoded until
+// the operator drills in.
 type windowsPolicyRow struct {
 	ID       string
 	Name     string
 	Template string
 }
 
-// loadWindowsPoliciesMsg carries the filtered policy list back from
-// the fetch goroutine.
+// kind is the short, readable template name.
+func (r windowsPolicyRow) kind() string {
+	if r.Template == windows_mdm.TemplateNameRegistry {
+		return "Registry"
+	}
+	return "OMA-URI"
+}
+
+// loadWindowsPoliciesMsg carries the filtered policy list back from the fetch
+// goroutine.
 type loadWindowsPoliciesMsg struct {
 	policies []windowsPolicyRow
 	err      error
 }
 
-// decodeWindowsPolicyMsg carries the drill-in result: the decoded
-// policy plus the (possibly nil) catalog used to rehydrate OMA-URI
-// rows with enum/range metadata.
+// decodeWindowsPolicyMsg carries the drill-in result: the decoded policy plus
+// the (possibly nil) catalog used to rehydrate OMA-URI rows with enum/range
+// metadata.
 type decodeWindowsPolicyMsg struct {
 	decoded windows_mdm.DecodedPolicy
 	catalog *windows_mdm.Catalog
 	err     error
+	gen     int
 }
 
-// windowsEditCatalogLoader fetches the catalog for edit-row
-// rehydration. Overridable for tests. A nil catalog is a soft
-// failure — the form falls back to plain text rows rather than
-// blocking the edit.
+// windowsEditCatalogLoader fetches the catalog for edit-row rehydration.
+// Overridable for tests. A nil catalog is a soft failure: the form falls back
+// to plain text rows rather than blocking the edit.
 var windowsEditCatalogLoader = func() *windows_mdm.Catalog {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -79,38 +92,46 @@ var windowsEditCatalogLoader = func() *windows_mdm.Catalog {
 	return cat
 }
 
-// NewWindowsMDMPoliciesListScreen builds the screen; the fetch fires
-// from Init.
+// NewWindowsMDMPoliciesListScreen builds the screen; the fetch fires from Init.
 func NewWindowsMDMPoliciesListScreen() *WindowsMDMPoliciesListScreen {
-	ti := textinput.New()
-	ti.Placeholder = "Type to filter by name or template..."
-	ti.CharLimit = 64
-
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
-
-	return &WindowsMDMPoliciesListScreen{
-		filter:  ti,
-		spinner: sp,
-		loading: true,
-	}
+	s := &WindowsMDMPoliciesListScreen{spinner: sp, loading: true}
+	s.list = component.NewPickList(component.PickListOptions[windowsPolicyRow]{
+		ID:     func(r windowsPolicyRow) string { return r.ID },
+		Search: func(r windowsPolicyRow) string { return r.Name + " " + r.kind() + " " + r.Template + " " + r.ID },
+		Row: func(r windowsPolicyRow) json.RawMessage {
+			b, _ := json.Marshal(map[string]string{"name": safe(r.Name), "kind": safe(r.kind())})
+			return b
+		},
+		Specs: []component.Column{
+			{Key: "name", Title: "NAME", MinWidth: 16, Flex: 1},
+			{Key: "kind", Title: "KIND", MinWidth: 8},
+		},
+		Noun: "Windows custom policies",
+	})
+	return s
 }
 
-func (s *WindowsMDMPoliciesListScreen) Title() string {
-	return "Windows MDM custom policies"
-}
+func (s *WindowsMDMPoliciesListScreen) SetSession(v *session.Session) { s.session = v }
 
-func (s *WindowsMDMPoliciesListScreen) TextInputActive() bool { return s.filtering }
+func (s *WindowsMDMPoliciesListScreen) Title() string { return "Windows MDM Custom Policies" }
+
+func (s *WindowsMDMPoliciesListScreen) TextInputActive() bool { return s.list.Filtering() }
+
+// Busy and SafeToLeave: the list only ever reads (list and decode), so leaving
+// drops a stale answer.
+func (s *WindowsMDMPoliciesListScreen) Busy() bool        { return s.loading || s.drilling }
+func (s *WindowsMDMPoliciesListScreen) SafeToLeave() bool { return true }
 
 func (s *WindowsMDMPoliciesListScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
-// loadCmd lists /policies and keeps the two Windows custom template
-// families. Client-side filtering, same rationale as the Apple list:
-// the v2 API has no template-name prefix filter and custom-policy
-// counts are dozens, not thousands.
+// loadCmd lists /policies and keeps the two Windows custom template families.
+// Client-side filtering: the v2 API has no template-name prefix filter and
+// custom-policy counts are dozens, not thousands.
 func (s *WindowsMDMPoliciesListScreen) loadCmd() tea.Cmd {
 	return func() tea.Msg {
 		client, err := newV2ClientForWindowsMDM()
@@ -143,6 +164,11 @@ func (s *WindowsMDMPoliciesListScreen) loadCmd() tea.Cmd {
 	}
 }
 
+func (s *WindowsMDMPoliciesListScreen) reload() tea.Cmd {
+	s.loading, s.err, s.loadErr = true, "", nil
+	return tea.Batch(s.spinner.Tick, s.loadCmd())
+}
+
 func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -153,6 +179,7 @@ func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		if s.loading || s.drilling {
 			var cmd tea.Cmd
 			s.spinner, cmd = s.spinner.Update(m)
+			s.frame++
 			return s, cmd
 		}
 		return s, nil
@@ -160,14 +187,17 @@ func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 	case loadWindowsPoliciesMsg:
 		s.loading = false
 		if m.err != nil {
-			s.err = m.err.Error()
+			s.loadErr, s.err = m.err, m.err.Error()
 			return s, nil
 		}
-		s.all = m.policies
-		s.applyFilter()
+		s.err, s.loadErr, s.all = "", nil, m.policies
+		s.list.SetItems(s.all)
 		return s, nil
 
 	case decodeWindowsPolicyMsg:
+		if m.gen != s.gen || !s.drilling {
+			return s, nil // cancelled, or an older decode
+		}
 		s.drilling = false
 		if m.err != nil {
 			s.drillingError = m.err.Error()
@@ -176,226 +206,128 @@ func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		d, cat := m.decoded, m.catalog
 		switch d.Kind {
 		case windows_mdm.PolicyKindOMAURI:
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreenForEdit(d, cat)}
-			}
+			return s, func() tea.Msg { return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreenForEdit(d, cat)} }
 		case windows_mdm.PolicyKindRegistry:
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewWindowsMDMRegistryFormScreenForEdit(d)}
-			}
+			return s, func() tea.Msg { return tui.PushScreenMsg{Screen: NewWindowsMDMRegistryFormScreenForEdit(d)} }
 		}
 		s.drillingError = fmt.Sprintf("unknown policy kind %q", d.Kind)
 		return s, nil
 
+	case component.PickListEvent[windowsPolicyRow]:
+		if m.Kind == component.PickListEnter {
+			return s, s.open(m.Item)
+		}
+		return s, nil
+
 	case tea.KeyMsg:
-		if s.filtering {
-			return s.updateFilterMode(m)
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
-		return s.updateBrowseMode(m)
+		if !s.loading && s.err == "" && !s.drilling {
+			return s, s.list.Update(m)
+		}
 	}
 	return s, nil
 }
 
-func (s *WindowsMDMPoliciesListScreen) updateFilterMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		s.filtering = false
-		s.filter.Blur()
-		s.filter.SetValue("")
-		s.applyFilter()
-		return s, nil
-	case "enter":
-		s.filtering = false
-		s.filter.Blur()
-		return s.openSelected()
-	case "up", "ctrl+p":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "ctrl+n":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-		return s, nil
+// Bindings are the keys of the current state only.
+func (s *WindowsMDMPoliciesListScreen) Bindings() []binding.Binding {
+	back := adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil)
+	switch {
+	case s.loading:
+		return []binding.Binding{back}
+	case s.err != "":
+		return []binding.Binding{adv(groupAct, 90, "r", "retry", []string{"r"}, s.reload, nil), back}
+	case s.drilling:
+		return []binding.Binding{adv(groupAct, 90, "esc", "cancel", []string{"esc"}, func() tea.Cmd {
+			s.drilling = false
+			s.gen++
+			return nil
+		}, nil)}
 	}
-	var cmd tea.Cmd
-	s.filter, cmd = s.filter.Update(msg)
-	s.applyFilter()
-	return s, cmd
+	verb := "view"
+	if windowsWriteOK(s.session, policyUpdArgv...) {
+		verb = "edit"
+	}
+	var out []binding.Binding
+	for _, b := range s.list.Bindings() {
+		if b.Key.Keys()[0] == "enter" {
+			b = adv(groupNav, 95, "enter", verb, []string{"enter"}, b.Handler, nil)
+		}
+		out = append(out, b)
+	}
+	if s.list.Filtering() {
+		return out
+	}
+	out = append(out, adv(groupAct, 80, "r", "reload", []string{"r"}, s.reload, nil))
+	if s.list.Filter() == "" {
+		out = append(out, back)
+	}
+	return out
 }
 
-func (s *WindowsMDMPoliciesListScreen) updateBrowseMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		return s.openSelected()
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "j", "down":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-	case "g":
-		s.cursor = 0
-	case "G":
-		s.cursor = len(s.filtered) - 1
-		if s.cursor < 0 {
-			s.cursor = 0
-		}
-	case "/":
-		if s.err != "" {
-			return s, nil
-		}
-		s.filtering = true
-		return s, s.filter.Focus()
-	case "r":
-		s.loading = true
-		s.err = ""
-		return s, tea.Batch(s.spinner.Tick, s.loadCmd())
-	}
-	return s, nil
-}
-
-func (s *WindowsMDMPoliciesListScreen) openSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
-		return s, nil
-	}
-	// Ignore Enter while a decode is already in flight — repeated
-	// presses would stack multiple edit screens (the Apple list's
-	// Bugbot PR #54 guard).
+func (s *WindowsMDMPoliciesListScreen) open(row windowsPolicyRow) tea.Cmd {
+	// A decode is already in flight: Enter must not stack edit screens. The
+	// list has no bindings while drilling, so this guards direct callers.
 	if s.drilling {
-		return s, nil
+		return nil
 	}
-	row := s.filtered[s.cursor]
-	s.drilling = true
-	s.drillingError = ""
-	return s, tea.Batch(s.spinner.Tick, s.decodeCmd(row.ID))
+	s.drilling, s.drillingError = true, ""
+	s.gen++
+	return tea.Batch(s.spinner.Tick, s.decodeCmd(row.ID, s.gen))
 }
 
-// decodeCmd GETs the policy, decodes it, and (for OMA-URI policies)
-// loads the catalog for row rehydration — all in one goroutine so the
-// screen gets exactly one terminal message per drill-in.
-func (s *WindowsMDMPoliciesListScreen) decodeCmd(id string) tea.Cmd {
+// decodeCmd GETs the policy, decodes it, and (for OMA-URI policies) loads the
+// catalog for row rehydration, all in one goroutine so the screen gets exactly
+// one terminal message per drill-in.
+func (s *WindowsMDMPoliciesListScreen) decodeCmd(id string, gen int) tea.Cmd {
 	return func() tea.Msg {
 		client, err := newV2ClientForWindowsMDM()
 		if err != nil {
-			return decodeWindowsPolicyMsg{err: fmt.Errorf("building v2 client: %w", err)}
+			return decodeWindowsPolicyMsg{gen: gen, err: fmt.Errorf("building v2 client: %w", err)}
 		}
 		raw, err := client.Get(context.Background(), "/policies/"+id)
 		if err != nil {
-			return decodeWindowsPolicyMsg{err: err}
+			return decodeWindowsPolicyMsg{gen: gen, err: err}
 		}
 		decoded, err := windows_mdm.DecodeCustomWindowsPolicy(raw)
 		if err != nil {
-			return decodeWindowsPolicyMsg{err: err}
+			return decodeWindowsPolicyMsg{gen: gen, err: err}
 		}
 		var cat *windows_mdm.Catalog
 		if decoded.Kind == windows_mdm.PolicyKindOMAURI {
-			// Soft dependency: a nil catalog just means text rows
-			// instead of enum pick-lists — never block the edit on
-			// the snapshot fetch.
+			// Soft dependency: a nil catalog just means text rows instead of
+			// enum pick-lists; never block the edit on the snapshot fetch.
 			cat = windowsEditCatalogLoader()
 		}
-		return decodeWindowsPolicyMsg{decoded: decoded, catalog: cat}
-	}
-}
-
-func (s *WindowsMDMPoliciesListScreen) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(s.filter.Value()))
-	if q == "" {
-		s.filtered = append([]windowsPolicyRow(nil), s.all...)
-		s.clampCursor()
-		return
-	}
-	s.filtered = nil
-	for _, p := range s.all {
-		hay := strings.ToLower(p.Name + " " + p.Template + " " + p.ID)
-		if strings.Contains(hay, q) {
-			s.filtered = append(s.filtered, p)
-		}
-	}
-	s.clampCursor()
-}
-
-func (s *WindowsMDMPoliciesListScreen) clampCursor() {
-	if s.cursor >= len(s.filtered) {
-		s.cursor = len(s.filtered) - 1
-	}
-	if s.cursor < 0 {
-		s.cursor = 0
+		return decodeWindowsPolicyMsg{gen: gen, decoded: decoded, catalog: cat}
 	}
 }
 
 func (s *WindowsMDMPoliciesListScreen) View() string {
-	if s.loading {
-		return fmt.Sprintf("%s Loading policies…", s.spinner.View())
+	w, h := s.width, s.height
+	if w <= 0 || h <= 0 {
+		w, h = 80, 24
 	}
-	if s.err != "" {
-		return style.Error.Render("Error loading policies: "+s.err) + "\n\n" +
-			style.Subtitle.Render("r retry · Esc back")
+	switch {
+	case s.loading:
+		return component.Loading{Width: w, Height: h, Noun: "Windows custom policies", Frame: s.frame, Plain: style.Plain(),
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))}}.View()
+	case s.err != "":
+		panel := component.ErrorPanel{Width: w, Height: max(h-1, 1), Err: s.loadErr, Actions: []key.Binding{
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "retry")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))}}
+		return style.Error.Render("Error loading policies") + "\n" + panel.View()
 	}
-
-	var b strings.Builder
-	if s.filtering {
-		b.WriteString(s.filter.View())
-	} else {
-		b.WriteString(style.Subtitle.Render(fmt.Sprintf(
-			"%d of %d Windows custom policies · / filter · Enter edit · r reload · Esc back",
-			len(s.filtered), len(s.all))))
+	head := fmt.Sprintf("%d Windows custom policies", len(s.all))
+	var out []string
+	switch {
+	case s.drilling:
+		head += " · decoding policy…"
+	case s.drillingError != "":
+		out = append(out, style.Error.Render(ansi.Truncate("Could not open policy: "+safe(s.drillingError), w, "…")))
 	}
-	b.WriteString("\n\n")
-
-	if s.drilling {
-		fmt.Fprintf(&b, "%s Decoding policy…\n", s.spinner.View())
-		return b.String()
-	}
-	if s.drillingError != "" {
-		fmt.Fprintln(&b, style.Error.Render("Could not open policy: "+s.drillingError))
-		fmt.Fprintln(&b)
-	}
-
-	const nameW, templateW = 50, 36
-	b.WriteString(style.TableHeader.Render(fmt.Sprintf(
-		"  %-*s  %-*s  %s", nameW, "NAME", templateW, "TEMPLATE", "ID")))
-	b.WriteString("\n")
-
-	if len(s.filtered) == 0 {
-		b.WriteString(style.DimRow.Render("  (no Windows custom policies)"))
-		return b.String()
-	}
-
-	visible := len(s.filtered)
-	if s.height > 0 {
-		maxRows := s.height - 7
-		if maxRows > 0 && maxRows < visible {
-			visible = maxRows
-		}
-	}
-	start := 0
-	if s.cursor >= visible {
-		start = s.cursor - visible + 1
-	}
-	end := start + visible
-	if end > len(s.filtered) {
-		end = len(s.filtered)
-	}
-
-	for i := start; i < end; i++ {
-		p := s.filtered[i]
-		row := fmt.Sprintf("%-*s  %-*s  %s",
-			nameW, truncateTUI(p.Name, nameW),
-			templateW, truncateTUI(p.Template, templateW),
-			p.ID)
-		if i == s.cursor {
-			b.WriteString(style.SelectedRow.Render("> " + row))
-		} else {
-			b.WriteString(style.NormalRow.Render("  " + row))
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
+	out = append([]string{style.Subtitle.Render(ansi.Truncate(head, w, "…"))}, out...)
+	s.list.Width, s.list.Height = w, max(h-len(out), 1)
+	return strings.Join(append(out, s.list.View()), "\n")
 }

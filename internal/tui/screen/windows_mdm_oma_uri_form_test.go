@@ -73,6 +73,7 @@ func TestWindowsOMAURIForm_SubmitValidToPreview(t *testing.T) {
 
 	// Cycle the enum to 0 ("Not allowed") to prove pick-list state
 	// flows into the built settings.
+	s.SetSession(mdmTestSession())
 	s.rows[0].selectedIdx = 0
 	s.submit()
 	if s.stage != mdmFormStagePreview {
@@ -91,6 +92,7 @@ func TestWindowsOMAURIForm_SubmitValidToPreview(t *testing.T) {
 func TestWindowsOMAURIForm_SubmitMapsAggregateErrorsToRows(t *testing.T) {
 	settings := testCSPSettings()
 	s := NewWindowsMDMOMAURIFormScreen(draftWith(settings[1])) // int row
+	s.SetSession(mdmTestSession())
 
 	s.rows[0].text.SetValue("") // required — validator rejects empty value
 	s.submit()
@@ -126,7 +128,7 @@ func TestWindowsOMAURIForm_RemoveRowSyncsDraft(t *testing.T) {
 
 	// Removing the last row pops back to browse.
 	s.focusIdx = 1
-	_, cmd := s.removeFocusedRow()
+	cmd := s.removeFocusedRow()
 	if len(s.rows) != 0 || cmd == nil {
 		t.Error("removing the last row should pop the screen")
 	}
@@ -196,15 +198,13 @@ func TestWindowsOMAURIForm_CreateFlow(t *testing.T) {
 		t.Fatalf("expected preview, got stage %d", s.stage)
 	}
 
-	// `c` starts the create; run the returned batch's create cmd by
-	// executing the message pipeline manually.
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if s.stage != mdmFormStageCreating || cmd == nil {
-		t.Fatalf("c should enter creating stage with a cmd, stage=%d", s.stage)
+	// Only a lowercase y confirms; c (the old key) and Y do nothing.
+	for _, k := range []string{"c", "Y"} {
+		if t52Key(s, k); s.stage != mdmFormStagePreview || posted {
+			t.Fatalf("%q must not confirm: stage=%d posted=%v", k, s.stage, posted)
+		}
 	}
-	msg := cmd().(tea.BatchMsg)[1]()
-	model, _ := s.Update(msg)
-	s = model.(*WindowsMDMOMAURIFormScreen)
+	t52Key(s, "y")
 
 	if !posted {
 		t.Fatal("create flow never POSTed")
@@ -225,7 +225,8 @@ func TestWindowsOMAURIForm_CreateFailureRendersError(t *testing.T) {
 	s := NewWindowsMDMOMAURIFormScreen(draftWith(settings[0]))
 	s.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 
-	model, _ := s.Update(windowsMDMCreateMsg{err: errFake})
+	s.stage, s.seq = mdmFormStageCreating, 1
+	model, _ := s.Update(windowsMDMCreateMsg{err: errFake, seq: 1})
 	s = model.(*WindowsMDMOMAURIFormScreen)
 	if s.stage != mdmFormStageFailed || !strings.Contains(s.View(), "fake failure") {
 		t.Errorf("failure state wrong: stage=%d", s.stage)

@@ -5,26 +5,29 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
-// WindowsMDMCSPShowScreen renders one Policy CSP setting in full —
-// the TUI face of `jc windows-mdm csp show`. `a` adds the setting to
-// the shared policy draft (the KLA-462 discover→author loop); ADMX-
-// backed settings refuse loudly because their values need ADMX-style
-// XML the form deliberately doesn't author in v1.
+// WindowsMDMCSPShowScreen renders one Policy CSP setting in full, the TUI face
+// of `jc windows-mdm csp show`. a adds it to the shared policy draft; ADMX-backed
+// and {instance} settings refuse loudly. The body wraps to the width in cells
+// (a long OMA path is shown whole) and scrolls when it does not fit.
 type WindowsMDMCSPShowScreen struct {
 	setting windows_mdm.Setting
 	draft   *windowsMDMDraft
+	session *session.Session
 
-	// note is the inline feedback line after an add attempt (added /
-	// already drafted / ADMX refusal).
+	// note is the feedback line after an add attempt.
 	note      string
 	noteIsErr bool
 
+	scroll        int
 	width, height int
 }
 
@@ -32,11 +35,18 @@ func NewWindowsMDMCSPShowScreen(setting windows_mdm.Setting, draft *windowsMDMDr
 	return &WindowsMDMCSPShowScreen{setting: setting, draft: draft}
 }
 
+func (s *WindowsMDMCSPShowScreen) SetSession(v *session.Session) { s.session = v }
+
 func (s *WindowsMDMCSPShowScreen) Title() string {
-	return "CSP setting: " + s.setting.Area + "/" + s.setting.Name
+	return "CSP setting: " + safe(s.setting.Area+"/"+s.setting.Name)
 }
 
 func (s *WindowsMDMCSPShowScreen) Init() tea.Cmd { return nil }
+
+// Dirty: the draft is shared with the list below; leaving this screen keeps it.
+func (s *WindowsMDMCSPShowScreen) Dirty() bool { return false }
+
+func (s *WindowsMDMCSPShowScreen) writeOK() bool { return windowsWriteOK(s.session, omaCreateArgv...) }
 
 func (s *WindowsMDMCSPShowScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
@@ -44,120 +54,165 @@ func (s *WindowsMDMCSPShowScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.width, s.height = m.Width, m.Height
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "a":
-			return s.addToDraft()
-		case "c":
-			if len(s.draft.settings) == 0 {
-				s.note, s.noteIsErr = "Draft is empty — press a to add this setting first", true
-				return s, nil
-			}
-			draft := s.draft
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreen(draft)}
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
-// addToDraft enforces the v1 authoring boundary: ADMX-backed settings
-// are browse-only (their values are ADMX-style XML blobs — a freeform
-// XML field invites broken policies), and user-scoped settings warn
-// because JumpCloud's Custom MDM (OMA-URI) template is device-scoped.
-func (s *WindowsMDMCSPShowScreen) addToDraft() (tea.Model, tea.Cmd) {
-	if s.setting.ADMXBacked {
-		s.note = "ADMX-backed settings are browse-only in the TUI — their values are ADMX-style XML. Use `jc windows-mdm oma-uri create-policy` with a hand-authored xml value if you need this one."
-		s.noteIsErr = true
-		return s, nil
+// body and budget: the wrapped lines and how many fit above the note and rule.
+func (s *WindowsMDMCSPShowScreen) lines() []string {
+	w := s.width
+	if w <= 0 {
+		w = 80
 	}
-	if s.setting.RequiresInstance {
-		// The draft form edits values, not URIs — an {instance}
-		// placeholder could never be substituted in-form and would be
-		// refused at create anyway. Route to the CLI where the uri is
-		// editable.
-		s.note = "This setting's URI contains {instance} (a dynamic node name). The TUI form can't substitute it — use `jc windows-mdm csp template` + edit the uri, then `oma-uri create-policy --settings-file`."
-		s.noteIsErr = true
-		return s, nil
-	}
-	if !s.draft.add(s.setting) {
-		s.note, s.noteIsErr = "Already in the draft.", false
-		return s, nil
-	}
-	s.note = fmt.Sprintf("Added — draft now has %d setting(s). Press c to author the policy.", len(s.draft.settings))
-	s.noteIsErr = false
-	if s.setting.Scope == "user" {
-		s.note += " Note: this setting is user-scoped; JumpCloud's template is device-scoped and may not apply it."
-	}
-	return s, nil
-}
-
-func (s *WindowsMDMCSPShowScreen) View() string {
-	var b strings.Builder
 	st := s.setting
-
-	fmt.Fprintln(&b, style.Subtitle.Render(st.Area+"/"+st.Name))
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "  OMA-URI:  "+st.URI)
-	fmt.Fprintln(&b, "  Format:   "+st.Format)
-	fmt.Fprintln(&b, "  Scope:    "+st.Scope)
-	if st.DefaultValue != "" {
-		fmt.Fprintln(&b, "  Default:  "+st.DefaultValue)
+	secret := windowsSettingSecret(st)
+	var out []string
+	add := func(text string, indent int) {
+		pad := strings.Repeat(" ", indent)
+		for _, l := range strings.Split(ansi.Hardwrap(ansi.Wordwrap(text, max(w-indent, 10), ""), max(w-indent, 10), true), "\n") {
+			out = append(out, pad+l)
+		}
+	}
+	out = append(out, style.Subtitle.Render(ansi.Truncate(safe(st.Area+"/"+st.Name), w, "…")), "")
+	add("OMA-URI: "+safe(st.URI), 2)
+	add("Format:  "+safe(st.Format), 2)
+	add("Scope:   "+safe(st.Scope), 2)
+	switch {
+	case st.DefaultValue != "" && secret:
+		add("Default: hidden (sensitive setting)", 2)
+	case st.DefaultValue != "":
+		add("Default: "+safe(st.DefaultValue), 2)
 	}
 	if st.MinOSBuild != "" {
-		fmt.Fprintln(&b, "  Min OS:   "+st.MinOSBuild)
+		add("Min OS:  "+safe(st.MinOSBuild), 2)
 	}
 	if st.Kind == windows_mdm.KindStandaloneCSP {
-		fmt.Fprintln(&b, "  Kind:     standalone CSP")
+		add("Kind:    standalone CSP", 2)
+	}
+	if secret {
+		add("Sensitive: its value is hidden in every plan and preview", 2)
 	}
 	if st.RequiresInstance {
-		fmt.Fprintln(&b, "  "+style.Error.Render("URI contains {instance} — substitute the real node name in the form before creating"))
+		add("URI contains {instance}: substitute the real node name before creating", 2)
 	}
 	if st.ADMXBacked {
-		fmt.Fprintln(&b, "  "+style.Error.Render("ADMX-backed — value must be ADMX-style XML; browse-only here"))
+		add("ADMX-backed: the value must be ADMX-style XML; browse-only here", 2)
 	}
 	if st.Deprecated {
-		fmt.Fprintln(&b, "  "+style.Error.Render("Deprecated by Microsoft"))
+		add("Deprecated by Microsoft", 2)
 	}
 	if st.Description != "" {
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+wrapTUIText(st.Description, s.width-4))
+		out = append(out, "")
+		add(safe(st.Description), 2)
 	}
 	if av := st.AllowedValues; av != nil {
 		switch {
 		case len(av.Enum) > 0:
-			fmt.Fprintln(&b)
-			fmt.Fprintln(&b, style.SectionHeader.Render(fmt.Sprintf("Allowed values (%s)", av.Type)))
+			out = append(out, "", style.SectionHeader.Render(ansi.Truncate(fmt.Sprintf("Allowed values (%s)", safe(av.Type)), w, "…")))
 			for _, e := range av.Enum {
-				fmt.Fprintf(&b, "    %-8s %s\n", e.Value, e.Description)
+				add(fmt.Sprintf("%-8s %s", safe(e.Value), safe(e.Description)), 4)
 			}
 		case av.Value != "":
-			fmt.Fprintln(&b)
-			fmt.Fprintf(&b, "  Allowed values (%s): %s\n", av.Type, av.Value)
+			out = append(out, "")
+			add(fmt.Sprintf("Allowed values (%s): %s", safe(av.Type), safe(av.Value)), 2)
 		}
 	}
-
-	fmt.Fprintln(&b)
-	if s.note != "" {
-		if s.noteIsErr {
-			fmt.Fprintln(&b, style.Error.Render(s.note))
-		} else {
-			fmt.Fprintln(&b, style.Success.Render(s.note))
-		}
-		fmt.Fprintln(&b)
-	}
-	draftNote := ""
-	if n := len(s.draft.settings); n > 0 {
-		draftNote = fmt.Sprintf(" · draft: %d", n)
-	}
-	fmt.Fprintln(&b, style.Subtitle.Render("a add to draft · c author draft"+draftNote+" · Esc back"))
-	return b.String()
+	return out
 }
 
-// wrapTUIText soft-wraps prose to the given width, preserving words.
-// The DDF descriptions run to several hundred characters on one line.
+// budget is how many body lines fit above the feedback line.
+func (s *WindowsMDMCSPShowScreen) budget() int {
+	h := s.height
+	if h <= 0 {
+		h = 24
+	}
+	b := h
+	if s.note != "" {
+		b -= len(s.noteLines())
+	}
+	return max(b, 1)
+}
+
+func (s *WindowsMDMCSPShowScreen) noteLines() []string {
+	w := s.width
+	if w <= 0 {
+		w = 80
+	}
+	st := style.Success
+	if s.noteIsErr {
+		st = style.Error
+	}
+	var out []string
+	for _, l := range strings.Split(ansi.Hardwrap(ansi.Wordwrap(s.note, w, ""), w, true), "\n") {
+		out = append(out, st.Render(l))
+	}
+	return out
+}
+
+func (s *WindowsMDMCSPShowScreen) maxScroll() int { return max(len(s.lines())-s.budget(), 0) }
+
+func (s *WindowsMDMCSPShowScreen) scrollBy(d int) tea.Cmd {
+	s.scroll = max(0, min(s.scroll+d, s.maxScroll()))
+	return nil
+}
+
+// Bindings are the keys that act now: scrolling only when the body overflows,
+// draft keys only when the session can write.
+func (s *WindowsMDMCSPShowScreen) Bindings() []binding.Binding {
+	overflow := func() bool { return s.maxScroll() > 0 }
+	return []binding.Binding{
+		adv(groupAct, 90, "a", "add to draft", []string{"a"}, s.addToDraft, s.writeOK),
+		adv(groupAct, 80, "c", "author", []string{"c"}, s.author, func() bool { return len(s.draft.settings) > 0 && s.writeOK() }),
+		hid(teach("Draft is empty: press a to add this setting first"), func() bool { return len(s.draft.settings) == 0 && s.writeOK() }, "c"),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.session, "") }, func() bool { return !s.writeOK() }, "a", "c"),
+		adv(groupNav, 70, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { return s.scrollBy(1) }, overflow),
+		hid(func() tea.Cmd { return s.scrollBy(-1) }, overflow, "k", "up"),
+		hid(func() tea.Cmd { return s.scrollBy(s.budget()) }, overflow, "pgdown", " "),
+		hid(func() tea.Cmd { return s.scrollBy(-s.budget()) }, overflow, "pgup"),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil),
+	}
+}
+
+func (s *WindowsMDMCSPShowScreen) author() tea.Cmd {
+	draft := s.draft
+	return func() tea.Msg { return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreen(draft)} }
+}
+
+// addToDraft enforces the v1 authoring boundary shared with the list.
+func (s *WindowsMDMCSPShowScreen) addToDraft() tea.Cmd {
+	if note, refused := draftRefusal(s.setting); refused {
+		s.note, s.noteIsErr = note, true
+		return nil
+	}
+	if !s.draft.add(s.setting) {
+		s.note, s.noteIsErr = "Already in the draft.", false
+		return nil
+	}
+	s.note, s.noteIsErr = fmt.Sprintf("Added: draft has %d setting(s). Press c to author the policy.", len(s.draft.settings)), false
+	if s.setting.Scope == "user" {
+		s.note += " This setting is user-scoped; JumpCloud's template is device-scoped and may not apply it."
+	}
+	s.scroll = min(s.scroll, s.maxScroll())
+	return nil
+}
+
+func (s *WindowsMDMCSPShowScreen) View() string {
+	lines := s.lines()
+	b := s.budget()
+	s.scroll = max(0, min(s.scroll, max(len(lines)-b, 0)))
+	end := min(len(lines), s.scroll+b)
+	out := append([]string(nil), lines[s.scroll:end]...)
+	if s.note != "" {
+		out = append(out, s.noteLines()...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// wrapTUIText soft-wraps prose to the given width, preserving words. It is kept
+// for the bundle screens, which call it; new code wraps with ansi.Wordwrap.
 func wrapTUIText(text string, width int) string {
 	if width < 20 {
 		width = 76
