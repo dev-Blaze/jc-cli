@@ -695,7 +695,9 @@ func TestT56BindInvalidatesBothEnds(t *testing.T) {
 	}
 	put := func(d *DetailScreen, target string) {
 		_, run, _ := f.PageRequest(context.Background(), keyOf(d, target), fetch.NextGeneration(), time.Minute, time.Second, true,
-			func(context.Context) (fetch.PageResult, error) { return fetch.PageResult{Rows: []json.RawMessage{json.RawMessage(`{}`)}, Complete: true}, nil })
+			func(context.Context) (fetch.PageResult, error) {
+				return fetch.PageResult{Rows: []json.RawMessage{json.RawMessage(`{}`)}, Complete: true}, nil
+			})
 		if _, err := run(); err != nil {
 			t.Fatal(err)
 		}
