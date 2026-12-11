@@ -21,28 +21,28 @@ const (
 	insightsSystemField = "system.id"
 )
 
-// InsightsScope is what a producer asks the Insights screen to show: events for
-// one user and/or one device, optionally with a service, a time range and an
-// event type already chosen. It travels as session.Destination.InsightsScope in
-// the encoding below, so a producer (a detail screen's "i", a pin, the palette)
-// builds it with EncodeInsightsScope and never concatenates it by hand.
+// InsightsScopeSpec is what a producer asks the Insights screen to show: events
+// for one user and/or one device, optionally with a service, a time range and an
+// event type already chosen. It travels as session.Destination.InsightsScope.
 //
-// Encoding: one "key:value" per line (a value may hold ":" or "="). Keys:
+// Encoding: the first line is T-5.6's "kind:value" (InsightsScope(kind, value):
+// "user:<username>" or "device:<systemID>"), so a producer that only knows that
+// form works unchanged. Optional extra lines, one "key:value" each, add the rest:
 //
-//	user (username, initiated_by.username)  -> events initiated by that user
-//	system (device, system_id, system.id)   -> events about that device
-//	service                                 -> one of api.ValidInsightsServices
-//	last (time, since)                      -> 24h, 7d, a date or RFC 3339 start
-//	event (event_type)                      -> an event type
+//	service:<one of api.ValidInsightsServices>
+//	last:<24h | 7d | a date | an RFC 3339 start>
+//	event:<event type>
+//	device:<id> / user:<name>   (the other object, to scope by both)
 //
-// A scope that does not parse is an error, never an unfiltered query.
-type InsightsScope struct {
+// Build it with EncodeInsightsScopeSpec. A value may hold ":" or "=". A scope
+// that does not parse is an error, never an unfiltered query.
+type InsightsScopeSpec struct {
 	User, System, Service, Last, Event string
 }
 
 var insightsScopeKeys = map[string]string{
 	"user": "user", "username": "user", "initiated_by.username": "user",
-	"system": "system", "device": "system", "system_id": "system", "system.id": "system",
+	"device": "system", "system": "system", "system_id": "system", "system.id": "system",
 	"service": "service",
 	"last":    "last", "time": "last", "since": "last",
 	"event": "event", "event_type": "event",
@@ -51,15 +51,15 @@ var insightsScopeKeys = map[string]string{
 const insightsScopeValueMax = 256
 
 // Empty reports a scope that asks for nothing.
-func (s InsightsScope) Empty() bool { return s == InsightsScope{} }
+func (s InsightsScopeSpec) Empty() bool { return s == InsightsScopeSpec{} }
 
 // Object reports whether the scope names a user or a device. Such a scope must
 // reach the wire as a filter on every query it drives.
-func (s InsightsScope) Object() bool { return s.User != "" || s.System != "" }
+func (s InsightsScopeSpec) Object() bool { return s.User != "" || s.System != "" }
 
 // filter is the search-term map for the scope's object and event type. The
 // shared api encoder turns it into the {and:[{field,operator,value}]} body.
-func (s InsightsScope) filter() map[string]any {
+func (s InsightsScopeSpec) filter() map[string]any {
 	m := map[string]any{}
 	if s.User != "" {
 		m[insightsUserField] = s.User
@@ -74,7 +74,7 @@ func (s InsightsScope) filter() map[string]any {
 }
 
 // describe is the scope as the screen shows it: what and which field.
-func (s InsightsScope) describe() string {
+func (s InsightsScopeSpec) describe() string {
 	var parts []string
 	if s.User != "" {
 		parts = append(parts, "user "+safe(s.User)+" ("+insightsUserField+")")
@@ -87,8 +87,8 @@ func (s InsightsScope) describe() string {
 
 // ParseInsightsScope reads the encoding above. Every problem is reported at
 // once. An empty string is the empty scope.
-func ParseInsightsScope(raw string) (InsightsScope, error) {
-	var s InsightsScope
+func ParseInsightsScopeSpec(raw string) (InsightsScopeSpec, error) {
+	var s InsightsScopeSpec
 	if strings.TrimSpace(raw) == "" {
 		return s, nil
 	}
@@ -149,22 +149,22 @@ func ParseInsightsScope(raw string) (InsightsScope, error) {
 		}
 	}
 	if len(errs) > 0 {
-		return InsightsScope{}, errors.New("insights scope: " + strings.Join(errs, "; "))
+		return InsightsScopeSpec{}, errors.New("insights scope: " + strings.Join(errs, "; "))
 	}
 	return s, nil
 }
 
 // EncodeInsightsScope is the one way to build session.Destination.InsightsScope.
-func EncodeInsightsScope(s InsightsScope) (string, error) {
+func EncodeInsightsScopeSpec(s InsightsScopeSpec) (string, error) {
 	var lines []string
-	for _, kv := range [][2]string{{"user", s.User}, {"system", s.System}, {"service", s.Service}, {"last", s.Last}, {"event", s.Event}} {
+	for _, kv := range [][2]string{{"user", s.User}, {"device", s.System}, {"service", s.Service}, {"last", s.Last}, {"event", s.Event}} {
 		if kv[1] != "" {
 			lines = append(lines, kv[0]+":"+kv[1])
 		}
 	}
 	enc := strings.Join(lines, "\n")
 	// Round-trip so a value the parser would refuse is refused here, at the producer.
-	got, err := ParseInsightsScope(enc)
+	got, err := ParseInsightsScopeSpec(enc)
 	if err != nil {
 		return "", err
 	}
@@ -245,7 +245,7 @@ type insightsSpec struct {
 	service string
 	window  insightsWindow
 	filter  map[string]any
-	scope   InsightsScope // what was requested; its object must be in filter
+	scope   InsightsScopeSpec // what was requested; its object must be in filter
 }
 
 // check refuses a spec whose requested object scope is not in its filter.
@@ -319,4 +319,20 @@ func insightsEventTime(row json.RawMessage) (time.Time, bool) {
 func eventTypeDescribe(name string) (string, bool) {
 	e, ok := workflow.LookupEventType(name)
 	return e.Describe, ok && e.Describe != ""
+}
+
+// InsightsScope is the encoding of a destination's first scope line: "kind:value",
+// kind "user" (value: username) or "device" (value: system ID).
+func InsightsScope(kind, value string) string { return kind + ":" + value }
+
+// ParseInsightsScope is the inverse of InsightsScope for the first line; ok is
+// false for anything that is not a known kind with a non-empty value. Extra
+// lines (see InsightsScopeSpec) are ignored here and read by ParseInsightsScopeSpec.
+func ParseInsightsScope(s string) (kind, value string, ok bool) {
+	first, _, _ := strings.Cut(s, "\n")
+	kind, value, found := strings.Cut(strings.TrimSpace(first), ":")
+	if !found || value == "" || (kind != "user" && kind != "device") {
+		return "", "", false
+	}
+	return kind, value, true
 }

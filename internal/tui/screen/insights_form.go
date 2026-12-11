@@ -61,9 +61,9 @@ type InsightsFormScreen struct {
 	entry   tui.ResourceEntry
 	session *session.Session
 
-	// Requested scope (see InsightsScope). scopeErr set means the destination's
+	// Requested scope (see InsightsScopeSpec). scopeErr set means the destination's
 	// scope did not parse: the screen refuses to query rather than run unfiltered.
-	scope    InsightsScope
+	scope    InsightsScopeSpec
 	scopeErr string
 	runOnce  bool // run the prefilled query when the screen starts
 
@@ -135,7 +135,7 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 }
 
 // NewInsightsFormScreenForDestination opens the form with a destination's
-// InsightsScope applied: the object (user or device) is fixed, and the service,
+// InsightsScopeSpec applied: the object (user or device) is fixed, and the service,
 // time range and event type are prefilled. A valid scope runs at once so the
 // events are on screen; one that does not parse runs nothing.
 func NewInsightsFormScreenForDestination(entry tui.ResourceEntry, dest session.Destination) *InsightsFormScreen {
@@ -145,7 +145,7 @@ func NewInsightsFormScreenForDestination(entry tui.ResourceEntry, dest session.D
 }
 
 func (f *InsightsFormScreen) applyScope(raw string) {
-	sc, err := ParseInsightsScope(raw)
+	sc, err := ParseInsightsScopeSpec(raw)
 	if err != nil {
 		f.scopeErr = err.Error()
 		return
@@ -490,7 +490,7 @@ func (f *InsightsFormScreen) buildSpec() (insightsSpec, []string) {
 	if len(errs) > 0 {
 		return insightsSpec{}, errs
 	}
-	obj := InsightsScope{User: f.scope.User, System: f.scope.System}
+	obj := InsightsScopeSpec{User: f.scope.User, System: f.scope.System}
 	filter := obj.filter()
 	if ev != "" {
 		filter["event_type"] = ev

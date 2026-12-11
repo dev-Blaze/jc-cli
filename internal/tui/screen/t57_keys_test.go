@@ -44,7 +44,7 @@ func t57State(name string, min int, events int, status func(int) int, dest *sess
 }
 
 func t57States() []t36State {
-	scoped := t57Dest2(InsightsScope{User: "alice", Service: "sso", Last: "7d"})
+	scoped := t57Dest2(InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d"})
 	return []t36State{
 		t57State("insights form", 4, 5, nil, nil, nil),
 		t57State("insights form time", 4, 5, nil, nil, func(d *uxDriver) { d.Key("j") }),
@@ -73,8 +73,8 @@ func t57States() []t36State {
 	}
 }
 
-func t57Dest2(s InsightsScope) *session.Destination {
-	enc, err := EncodeInsightsScope(s)
+func t57Dest2(s InsightsScopeSpec) *session.Destination {
+	enc, err := EncodeInsightsScopeSpec(s)
 	if err != nil {
 		panic(err)
 	}

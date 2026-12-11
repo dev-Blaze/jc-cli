@@ -123,7 +123,7 @@ func TestT57InsightsPagingKeepsFocusAndSurvivesFailure(t *testing.T) {
 }
 
 func TestT57InsightsResultsFitAt80x24(t *testing.T) {
-	r := newT57Rig(t, t57Dest(t, InsightsScope{User: "alice"}))
+	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice"}))
 	r.srv.add(t57Events(250, t57Base.Add(-time.Minute), time.Second, "alice", "")...)
 	r.run(r.f.Init())
 	r.key("f")
@@ -139,7 +139,7 @@ func TestT57InsightsResultsFitAt80x24(t *testing.T) {
 
 // ---- follow ----
 
-func t57Following(t *testing.T, dest *InsightsScope, n int) *t57Rig {
+func t57Following(t *testing.T, dest *InsightsScopeSpec, n int) *t57Rig {
 	t.Helper()
 	var r *t57Rig
 	user, system := "alice", ""
@@ -243,7 +243,7 @@ func TestT57FollowRepeatedPagesDedupeAndMarkNewRows(t *testing.T) {
 }
 
 func TestT57FollowSameScopeOnEveryPoll(t *testing.T) {
-	for name, sc := range map[string]InsightsScope{
+	for name, sc := range map[string]InsightsScopeSpec{
 		"user":   {User: "alice", Service: "sso", Event: "user_login"},
 		"device": {System: "sys-7"},
 	} {
