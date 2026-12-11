@@ -15,6 +15,15 @@ import (
 
 // PaletteScore ranks a case-insensitive subsequence. A negative score means no match.
 func PaletteScore(query, text string) int {
+	raw := paletteMatch(query, text)
+	if raw < 0 {
+		return -1
+	}
+	return raw*100 - min(len([]rune(text)), 99)
+}
+
+// paletteMatch scores match quality alone: 10 per character, plus runs and word starts.
+func paletteMatch(query, text string) int {
 	q := []rune(strings.ToLower(strings.TrimSpace(query)))
 	t := []rune(strings.ToLower(text))
 	if len(q) == 0 {
@@ -38,7 +47,7 @@ func PaletteScore(query, text string) int {
 		last = pos
 		pos++
 	}
-	return score*100 - min(len(t), 99)
+	return score
 }
 
 // PaletteItem is a display row; Value is owned by the host and never rendered.
@@ -93,12 +102,16 @@ func (p *Palette[T]) rebuild() {
 		if search == "" {
 			search = item.Label + " " + item.Detail
 		}
-		score := PaletteScore(p.Query(), search)
-		if p.Unfiltered || score >= 0 {
+		// Quality comes from the whole search text (path, keywords); a tie goes to
+		// the shorter own name, so "Google Workspace" beats "Google EMM (Android)"
+		// however deep it is nested.
+		raw := paletteMatch(p.Query(), search)
+		score := raw*100 - min(len([]rune(item.Label)), 99)
+		if p.Unfiltered || raw >= 0 {
 			matches = append(matches, match{i, score})
 		}
 	}
-	if !p.Unfiltered {
+	if !p.Unfiltered && strings.TrimSpace(p.Query()) != "" { // a blank query keeps the host's order
 		sort.SliceStable(matches, func(i, j int) bool { return matches[i].score > matches[j].score })
 	}
 	p.visible = p.visible[:0]
@@ -125,15 +138,20 @@ func (p *Palette[T]) Bindings() []binding.Binding {
 	var zero T
 	bs := []binding.Binding{makeBinding("esc", "close", func() tea.Cmd { return p.event(PaletteClose, zero) })}
 	if len(p.visible) > 0 && !p.Loading && p.Err == nil && p.Height > 1 && p.Width > 0 {
-		bs = append(bs, makeBinding("up", "previous", func() tea.Cmd { p.cursor = max(0, p.cursor-1); return nil }),
-			makeBinding("down", "next", func() tea.Cmd { p.cursor = min(len(p.visible)-1, p.cursor+1); return nil }),
-			makeBinding("enter", "select", func() tea.Cmd {
-				item, ok := p.Selected()
-				if !ok {
-					return nil
-				}
-				return p.event(PaletteSelect, item)
-			}))
+		// A key is advertised only where it does something.
+		if p.cursor > 0 {
+			bs = append(bs, makeBinding("up", "previous", func() tea.Cmd { p.cursor--; return nil }))
+		}
+		if p.cursor < len(p.visible)-1 {
+			bs = append(bs, makeBinding("down", "next", func() tea.Cmd { p.cursor++; return nil }))
+		}
+		bs = append(bs, makeBinding("enter", "select", func() tea.Cmd {
+			item, ok := p.Selected()
+			if !ok {
+				return nil
+			}
+			return p.event(PaletteSelect, item)
+		}))
 	}
 	return bs
 }
