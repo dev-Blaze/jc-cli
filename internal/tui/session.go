@@ -18,24 +18,27 @@ func AttachSession(screen Screen, s *session.Session) {
 	}
 }
 
-type orgNameMsg struct{ name string }
+type orgNameMsg struct {
+	name  string
+	epoch uint64 // the App that asked; a late answer for another session is dropped
+}
 
-func lookupOrgName(s *session.Session) tea.Cmd {
+func lookupOrgName(s *session.Session, epoch uint64) tea.Cmd {
 	if s == nil || s.Fetcher() == nil || s.Fetcher().NewV1Client == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		client, err := s.Fetcher().NewV1Client()
 		if err != nil {
-			return orgNameMsg{}
+			return orgNameMsg{epoch: epoch}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		data, err := client.Get(ctx, "/organizations")
 		if err != nil {
-			return orgNameMsg{}
+			return orgNameMsg{epoch: epoch}
 		}
-		return orgNameMsg{name: verifiedOrgName(data, s.OrgID())}
+		return orgNameMsg{name: verifiedOrgName(data, s.OrgID()), epoch: epoch}
 	}
 }
 

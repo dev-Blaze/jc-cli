@@ -3,6 +3,7 @@ package tui
 import (
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
@@ -47,13 +48,28 @@ type App struct {
 }
 
 func NewApp(homeScreen Screen, sessions ...*session.Session) *App {
-	a := &App{epoch: nextEpoch.Add(1), pending: make(map[FrameScope][]tea.Msg)}
+	a := &App{pending: make(map[FrameScope][]tea.Msg)}
 	if len(sessions) > 0 {
 		a.session = sessions[0]
 	}
+	a.epoch = appEpoch(a.session)
 	a.mount(homeScreen)
 	a.installDefaults()
 	return a
+}
+
+var claimedEpochs sync.Map
+
+// appEpoch is the session's epoch, so frames, flashes, timers and the org
+// lookup of one session share one number. An epoch an App already owns is not
+// handed out twice: two Apps never share frame scopes.
+func appEpoch(s *session.Session) uint64 {
+	if s != nil && s.Epoch() != 0 {
+		if _, taken := claimedEpochs.LoadOrStore(s.Epoch(), true); !taken {
+			return s.Epoch()
+		}
+	}
+	return session.NextEpoch()
 }
 
 func (a *App) mount(s Screen) {
@@ -120,7 +136,7 @@ func (a *App) Init() tea.Cmd {
 	}
 	if !a.orgLookup {
 		a.orgLookup = true
-		lookup = lookupOrgName(a.session)
+		lookup = lookupOrgName(a.session, a.epoch)
 	}
 	return tea.Batch(init, lookup)
 }
@@ -128,6 +144,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, a.update(msg, FrameScope{})
 }
 func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
+	if a.quitting {
+		// Quit or a profile switch already disposed every frame; a queued message
+		// must not mount a screen or start work on a session that is ending.
+		return nil
+	}
 	if m, ok := msg.(groupMsg); ok {
 		g := m.group
 		g.remaining--
@@ -205,6 +226,9 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		a.width, a.height = m.Width, m.Height
 		return a.sizeCurrent()
 	case orgNameMsg:
+		if m.epoch != 0 && m.epoch != a.epoch {
+			return nil
+		}
 		a.header.OrgName = m.name
 		return nil
 	case tea.KeyMsg:
@@ -302,9 +326,10 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		id := a.flashID
 		a.statusBar.Flash = m.Text
 		a.statusBar.Severity = m.Severity
-		return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return ClearFlashMsg{ID: id} })
+		epoch := a.epoch
+		return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return ClearFlashMsg{ID: id, Epoch: epoch} })
 	case ClearFlashMsg:
-		if m.ID == a.flashID {
+		if m.ID == a.flashID && (m.Epoch == 0 || m.Epoch == a.epoch) {
 			a.statusBar.Flash = ""
 		}
 		return nil

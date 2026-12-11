@@ -121,8 +121,9 @@ type FlashMsg struct {
 	Severity component.Severity
 }
 
-// ClearFlashMsg clears the flash message.
-type ClearFlashMsg struct{ ID uint64 }
+// ClearFlashMsg clears the flash message. Epoch, when set, is the session epoch
+// that scheduled the clear; another session's clear is ignored.
+type ClearFlashMsg struct{ ID, Epoch uint64 }
 
 // RefreshListMsg tells a list screen to re-fetch its data after a mutation.
 type RefreshListMsg struct{}

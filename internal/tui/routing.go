@@ -2,7 +2,6 @@ package tui
 
 import (
 	"reflect"
-	"sync/atomic"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -79,7 +78,6 @@ type frameCoverer interface{ Cover() tea.Cmd }
 type frameRevealer interface{ Reveal() tea.Cmd }
 type frameDisposer interface{ Dispose() }
 
-var nextEpoch atomic.Uint64
 
 func scopeCmd(scope FrameScope, cmd tea.Cmd) tea.Cmd {
 	if cmd == nil {
