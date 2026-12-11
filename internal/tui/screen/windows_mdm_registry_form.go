@@ -534,7 +534,7 @@ func (s *WindowsMDMRegistryFormScreen) confirmKey(msg tea.KeyMsg) tea.Cmd {
 // execute runs the confirmed plan, but only if the form still says what was
 // reviewed.
 func (s *WindowsMDMRegistryFormScreen) execute(a session.Action) tea.Cmd {
-	if !windowsSameAction(s.mdmAction(), a) {
+	if !s.stillReviewed() || !windowsSameAction(s.mdmAction(), a) {
 		s.stage = mdmFormStageEdit
 		s.err = "The form changed after the plan was shown; nothing was written. Review it again"
 		return nil
@@ -551,6 +551,13 @@ func (s *WindowsMDMRegistryFormScreen) execute(a session.Action) tea.Cmd {
 			return windows_mdm.BuildRegistryPolicyBody(name, t, keys)
 		})
 	return tea.Batch(s.spinner.Tick, write)
+}
+
+// stillReviewed is true when the live form still validates to exactly the rows
+// and name the plan showed.
+func (s *WindowsMDMRegistryFormScreen) stillReviewed() bool {
+	now, err := windows_mdm.NormalizeAndValidateKeys(s.collectKeys())
+	return err == nil && reflect.DeepEqual(now, s.normalized) && strings.TrimSpace(s.nameInput.Value()) == s.policyName
 }
 
 func (s *WindowsMDMRegistryFormScreen) handleResult(m windowsMDMCreateMsg) tea.Cmd {

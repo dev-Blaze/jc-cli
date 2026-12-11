@@ -755,7 +755,7 @@ func (s *WindowsMDMOMAURIFormScreen) confirmKey(msg tea.KeyMsg) tea.Cmd {
 // execute runs the confirmed plan, but only if the form still says what was
 // reviewed: an edit after the plan was shown must not be saved unseen.
 func (s *WindowsMDMOMAURIFormScreen) execute(a session.Action) tea.Cmd {
-	if !windowsSameAction(s.mdmAction(), a) {
+	if !s.stillReviewed() || !windowsSameAction(s.mdmAction(), a) {
 		s.stage = mdmFormStageEdit
 		s.err = "The form changed after the plan was shown; nothing was written. Review it again"
 		return nil
@@ -772,6 +772,17 @@ func (s *WindowsMDMOMAURIFormScreen) execute(a session.Action) tea.Cmd {
 			return windows_mdm.BuildOMAURIPolicyBody(name, t, settings)
 		})
 	return tea.Batch(s.spinner.Tick, write)
+}
+
+// stillReviewed is true when the live form still validates to exactly the rows
+// and name the plan showed.
+func (s *WindowsMDMOMAURIFormScreen) stillReviewed() bool {
+	settings := make([]windows_mdm.OMAURISetting, len(s.rows))
+	for i, r := range s.rows {
+		settings[i] = windows_mdm.OMAURISetting{URI: r.setting.URI, Format: r.setting.Format, Value: rowValue(r)}
+	}
+	now, err := windows_mdm.NormalizeAndValidateSettings(settings)
+	return err == nil && reflect.DeepEqual(now, s.normalized) && strings.TrimSpace(s.nameInput.Value()) == s.policyName
 }
 
 func (s *WindowsMDMOMAURIFormScreen) handleResult(m windowsMDMCreateMsg) tea.Cmd {
