@@ -264,6 +264,7 @@ func buildCommandRun(ctx context.Context, rd actions.Reader, p actions.Params) (
 		return b, err
 	}
 	var systems, groups []string
+	var targetName string // the phrase names what the command runs on, as AlsoShow and the diff do
 	// The plan shows the target explicitly: the real body carries it in an array,
 	// which the display redaction would otherwise hide.
 	switch p.Target.Kind {
@@ -272,7 +273,7 @@ func buildCommandRun(ctx context.Context, rd actions.Reader, p actions.Params) (
 		if err != nil {
 			return b, err
 		}
-		systems = []string{p.Target.ID}
+		systems, targetName = []string{p.Target.ID}, firstNonEmpty(dev, p.Target.ID)
 		b.After = map[string]any{"device": p.Target.ID, "deviceName": dev}
 		b.Also = []string{labelled("device", p.Target.ID, dev)}
 	case "device_group":
@@ -280,13 +281,13 @@ func buildCommandRun(ctx context.Context, rd actions.Reader, p actions.Params) (
 		if err != nil {
 			return b, err
 		}
-		groups = []string{p.Target.ID}
+		groups, targetName = []string{p.Target.ID}, firstNonEmpty(grp, p.Target.ID)
 		b.After = map[string]any{"deviceGroup": p.Target.ID, "deviceGroupName": grp}
 		b.Also = []string{labelled("device group", p.Target.ID, grp)}
 	default:
 		return b, fmt.Errorf("commands run needs a device or device_group target, not %q", p.Target.Kind)
 	}
-	b.Name = name
+	b.Name = "run " + firstNonEmpty(name, p.IDs[0]) + " on " + targetName
 	b.Steps = []actions.Step{{ID: p.IDs[0], Req: commandRunRequest(p.IDs[0], systems, groups)}}
 	return b, nil
 }
