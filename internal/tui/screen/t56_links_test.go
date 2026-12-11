@@ -159,7 +159,12 @@ type t56Env struct {
 // t56Mount mounts the user detail under the real App with t56Ops installed.
 func t56Mount(t *testing.T, role string, setup func(*t56Env)) *t56Env {
 	t.Helper()
-	e := newUXEnv(t)
+	return t56MountOn(t, newUXEnv(t), role, 100, 30, setup)
+}
+
+// t56MountOn is t56Mount on a caller-supplied env and size.
+func t56MountOn(t *testing.T, e *uxEnv, role string, w, h int, setup func(*t56Env)) *t56Env {
+	t.Helper()
 	te := &t56Env{uxEnv: e, net: &t56Net{}}
 	uxSwap(t, &DetailActions, ActionsProvider)
 	te.sess = session.New(session.Options{Profile: "ops", Role: role, Lookup: t47Class})
@@ -173,7 +178,7 @@ func t56Mount(t *testing.T, role string, setup func(*t56Env)) *t56Env {
 	e.Net.On("POST", "/api/v2/usergroups/"+t56Group1+"/members", uxStatus(204, ``))
 	entry := t26Users(e)
 	te.det = NewDetailScreen(entry, t36UserID, "user01")
-	te.d = t26Mount(e, NewListScreen(entry), 100, 30, te.sess)
+	te.d = t26Mount(e, NewListScreen(entry), w, h, te.sess)
 	te.d.Send(tui.PushScreenMsg{Screen: te.det})
 	te.d.Settle()
 	if te.det.data == nil {
@@ -723,3 +728,52 @@ func TestT56BindInvalidatesBothEnds(t *testing.T) {
 }
 
 var _ = tea.Batch
+
+// Every key the T-5.6 states advertise does something: add link, insights, the
+// membership explanation, the chooser with class markers, and read_only.
+func TestT56EveryAdvertisedKeyReacts(t *testing.T) {
+	mk := func(role string, setup func(*t56Env)) func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+		return func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			te := t56MountOn(t, e, role, w, h, nil)
+			if setup != nil {
+				setup(te)
+			}
+			return te.d, te.det
+		}
+	}
+	toApps := func(te *t56Env) { te.assocTab("Applications") }
+	states := []t36State{
+		{"associations applications", 6, mk("", toApps)},
+		{"associations membership", 5, mk("", func(te *t56Env) { te.d.Key("tab"); te.d.Settle() })},
+		{"associations counts pending", 4, mk("", func(te *t56Env) { te.d.Key("tab") })},
+		{"associations read_only", 3, mk("read_only", toApps)},
+		{"chooser with class markers", 3, mk("", func(te *t56Env) { te.d.Key("A") })},
+		{"review of an added link", 2, mk("", func(te *t56Env) {
+			toApps(te)
+			te.d.Key("a")
+			te.d.Settle()
+			te.d.Key("enter")
+			te.d.Settle()
+		})},
+	}
+	for _, st := range states {
+		t.Run(st.name, func(t *testing.T) {
+			t36PressAll(t, st, 100, 30)
+			t36PressAll(t, st, 80, 24)
+		})
+	}
+}
+
+// Unknown counts never push the tab past the screen.
+func TestT56UnknownCountsFit(t *testing.T) {
+	for _, sz := range [][2]int{{100, 30}, {80, 24}, {50, 14}, {30, 10}} {
+		d := t43Detail(t, "users", t36UserID, "alice", `{"username":"alice"}`, sz[0], sz[1])
+		d.activeTab = 1
+		d.assocLoading = true
+		v := d.View()
+		if !strings.Contains(v, "(unknown)") {
+			t.Fatalf("%v: no unknown chip:\n%s", sz, v)
+		}
+		t43Fits(t, v, sz[0], sz[1])
+	}
+}

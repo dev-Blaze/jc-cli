@@ -16,11 +16,11 @@ import (
 // the shared matrix like every other write sink.
 
 func guardActionSinks() []guardSink {
-	return []guardSink{
+	return append(guardLinkSinks(), []guardSink{
 		{"detail action destructive (typed)", func(t *testing.T) *guardRig { return guardActionRig(t, "Lock account", false) }},
 		{"detail action mutating", func(t *testing.T) *guardRig { return guardActionRig(t, "Reset MFA", false) }},
 		{"detail remove link (typed)", func(t *testing.T) *guardRig { return guardActionRig(t, "", true) }},
-	}
+	}...)
 }
 
 var guardPhraseRe = regexp.MustCompile(`Type (.+?) then enter`)
