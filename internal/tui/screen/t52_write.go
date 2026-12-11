@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
@@ -129,4 +130,36 @@ func windowsFormSize(w, h int) (int, int) {
 		h = 24
 	}
 	return w, h
+}
+
+// windowsListBindings adapts a PickList's bindings to a footer that never
+// advertises a key that cannot move: next and previous are advertised only when
+// the focused row (idx of n visible rows) has somewhere to go, and first/last
+// keep working unadvertised. enterDesc names what Enter does on this screen.
+func windowsListBindings(in []binding.Binding, idx, n int, enterDesc string) []binding.Binding {
+	canDown, canUp := idx >= 0 && idx < n-1, idx > 0
+	var out []binding.Binding
+	for _, b := range in {
+		keys, help := b.Key.Keys(), b.Key.Help()
+		switch {
+		case keys[0] == "enter" && help.Desc == "select":
+			b = adv(groupNav, 95, "enter", enterDesc, keys, b.Handler, nil)
+		case keys[0] == "j", keys[0] == "down" && len(keys) == 1: // the prompt has arrows only
+			b = adv(groupNav, 70, keys[0], "next", keys, b.Handler, func() bool { return canDown })
+		case keys[0] == "k", keys[0] == "up" && len(keys) == 1:
+			b = adv(groupNav, 65, keys[0], "prev", keys, b.Handler, func() bool { return canUp })
+		case keys[0] == "g", keys[0] == "G":
+			b = hid(b.Handler, nil, keys...)
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// windowsMDMTarget is the plan target of a policy that has no ID yet: its name
+// with plain spaces swapped for no-break spaces. SanitizeArgv hides any target
+// holding a plain space, which would leave the plan naming no target; the
+// no-break space prints as a space and is not one to that rule.
+func windowsMDMTarget(name string) string {
+	return strings.Join(strings.Fields(name), "\u00a0")
 }

@@ -249,13 +249,16 @@ func (s *WindowsMDMPoliciesListScreen) Bindings() []binding.Binding {
 	if windowsWriteOK(s.session, policyUpdArgv...) {
 		verb = "edit"
 	}
-	var out []binding.Binding
-	for _, b := range s.list.Bindings() {
-		if b.Key.Keys()[0] == "enter" {
-			b = adv(groupNav, 95, "enter", verb, []string{"enter"}, b.Handler, nil)
+	vis, idx := s.visible(), -1
+	if sel, ok := s.list.Selected(); ok {
+		for i, r := range vis {
+			if r.ID == sel.ID {
+				idx = i
+				break
+			}
 		}
-		out = append(out, b)
 	}
+	out := windowsListBindings(s.list.Bindings(), idx, len(vis), verb)
 	if s.list.Filtering() {
 		return out
 	}
@@ -330,4 +333,19 @@ func (s *WindowsMDMPoliciesListScreen) View() string {
 	out = append([]string{style.Subtitle.Render(ansi.Truncate(head, w, "…"))}, out...)
 	s.list.Width, s.list.Height = w, max(h-len(out), 1)
 	return strings.Join(append(out, s.list.View()), "\n")
+}
+
+// visible is the rows that match the filter, for the header and the key hints.
+func (s *WindowsMDMPoliciesListScreen) visible() []windowsPolicyRow {
+	q := strings.ToLower(s.list.Filter())
+	if q == "" {
+		return s.all
+	}
+	var out []windowsPolicyRow
+	for _, r := range s.all {
+		if strings.Contains(strings.ToLower(r.Name+" "+r.kind()+" "+r.Template+" "+r.ID), q) {
+			out = append(out, r)
+		}
+	}
+	return out
 }

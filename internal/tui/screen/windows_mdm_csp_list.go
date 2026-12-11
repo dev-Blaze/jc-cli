@@ -240,13 +240,16 @@ func (s *WindowsMDMCSPListScreen) Bindings() []binding.Binding {
 	case s.err != "":
 		return []binding.Binding{retry, back}
 	}
-	var out []binding.Binding
-	for _, b := range s.list.Bindings() {
-		if b.Key.Keys()[0] == "enter" {
-			b = adv(groupNav, 95, "enter", "open", []string{"enter"}, b.Handler, nil)
+	vis, idx := s.visible(), -1
+	if sel, ok := s.list.Selected(); ok {
+		for i, x := range vis {
+			if x.URI == sel.URI {
+				idx = i
+				break
+			}
 		}
-		out = append(out, b)
 	}
+	out := windowsListBindings(s.list.Bindings(), idx, len(vis), "open")
 	if s.list.Filtering() {
 		return out
 	}

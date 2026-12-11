@@ -44,7 +44,7 @@ func windowsRegistrySecret(k windows_mdm.RegistryKey) bool {
 	return secretText(k.Location) || secretText(k.ValueName)
 }
 
-// t52RowKey names a row in the plan payload by the short tail of its URI or
+// t52RowKeys names a row in the plan payload by the short tail of its URI or
 // key path, so a diff line reads "settings.Camera/AllowCamera.value". Dots are
 // the sensitive-path separator and are never part of a key; a clash gets a
 // numeric suffix. The same function builds the payload and the paths.
@@ -101,7 +101,9 @@ func omaPayload(name string, rows []windows_mdm.OMAURISetting, secret []bool) t5
 	return t52Payload{b, sens}
 }
 
-// registryPayload builds {name, keys:{key:{customLocation,...,customData}}}.
+// registryPayload builds {name, rows:{key:{customLocation,...,customData}}}. The
+// top-level key is "rows", not "keys": the session hides any value under a key
+// whose name contains "key".
 func registryPayload(name string, rows []windows_mdm.RegistryKey) t52Payload {
 	labels := make([]string, len(rows))
 	for i, r := range rows {
@@ -113,10 +115,10 @@ func registryPayload(name string, rows []windows_mdm.RegistryKey) t52Payload {
 	for i, r := range rows {
 		table[keys[i]] = r
 		if windowsRegistrySecret(r) {
-			sens = append(sens, "keys."+keys[i]+".customData")
+			sens = append(sens, "rows."+keys[i]+".customData")
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"name": name, "keys": table})
+	b, _ := json.Marshal(map[string]any{"name": name, "rows": table})
 	return t52Payload{b, sens}
 }
 

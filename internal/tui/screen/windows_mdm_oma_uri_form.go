@@ -686,7 +686,7 @@ func (s *WindowsMDMOMAURIFormScreen) sensitivePaths() []string {
 // mdmAction is the reviewed action: the exact payload plus the paths whose
 // values must never render.
 func (s *WindowsMDMOMAURIFormScreen) mdmAction() session.Action {
-	target := s.policyName
+	target := windowsMDMTarget(s.policyName)
 	if s.mode == formModeEdit {
 		target = s.editPolicyID
 	}
@@ -877,7 +877,7 @@ func (s *WindowsMDMOMAURIFormScreen) viewEdit(w, h int) string {
 // rowLine is one setting: its label, then its value cut to what is left.
 func (s *WindowsMDMOMAURIFormScreen) rowLine(i int, focused bool, w, labelW int) string {
 	r := &s.rows[i]
-	label := clipCells(safe(r.setting.Area+"/"+r.setting.Name), labelW)
+	label := clipCells(safe(windowsRowLabel(r.setting)), labelW)
 	pad := strings.Repeat(" ", max(labelW-lipgloss.Width(label), 0))
 	valueW := max(w-2-labelW-2, 4)
 	if r.kind == windowsRowKindText {
@@ -923,4 +923,13 @@ func renderWindowsRowValue(r windowsOMAURIRow, focused bool, w int) string {
 		return clipCells(line, w)
 	}
 	return ""
+}
+
+// windowsRowLabel names a row by its catalog name, or by the tail of its URI
+// when the policy holds a node the catalog does not know.
+func windowsRowLabel(s windows_mdm.Setting) string {
+	if strings.HasPrefix(s.Area, "(") {
+		return tailOf(s.URI, 2)
+	}
+	return s.Area + "/" + s.Name
 }
