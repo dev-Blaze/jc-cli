@@ -186,6 +186,11 @@ func (s *PatchPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.loadErr, s.loaded, s.rows = nil, true, m.rows
 		s.list.SetItems(m.rows)
 		return s, nil
+	case tea.MouseMsg:
+		if s.ready() && len(s.rows) > 0 {
+			t62PickMouse(s.list, m, 1) // the count line
+		}
+		return s, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

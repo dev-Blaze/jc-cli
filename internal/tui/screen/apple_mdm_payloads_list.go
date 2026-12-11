@@ -132,6 +132,14 @@ func (s *AppleMDMPayloadsListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.fit()
 		}
 		s.height = m.Height
+	case tea.MouseMsg:
+		if s.err == "" {
+			top := 0
+			if s.loaded { // the count line
+				top = 1
+			}
+			t62PickMouse(s.list, m, top)
+		}
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

@@ -58,6 +58,9 @@ func (t *TablePickerScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		t.width, t.height = m.Width, m.Height
 		return t, nil
+	case tea.MouseMsg:
+		t62PickMouse(t.list, m, 1) // the prompt line
+		return t, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(t.Bindings()).Dispatch(m); ok {
 			return t, cmd

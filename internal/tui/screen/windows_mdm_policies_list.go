@@ -219,6 +219,16 @@ func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) 
 		}
 		return s, nil
 
+	case tea.MouseMsg:
+		if !s.loading && s.err == "" && !s.drilling {
+			top := 1 // the count line
+			if s.drillingError != "" {
+				top++
+			}
+			t62PickMouse(s.list, m, top)
+		}
+		return s, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

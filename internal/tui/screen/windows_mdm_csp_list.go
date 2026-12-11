@@ -210,6 +210,12 @@ func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 
+	case tea.MouseMsg:
+		if !s.loading && s.err == "" {
+			t62PickMouse(s.list, m, 1) // the count line
+		}
+		return s, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

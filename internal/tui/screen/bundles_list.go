@@ -95,6 +95,8 @@ func (s *BundlesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			b := m.Item
 			return s, func() tea.Msg { return tui.PushScreenMsg{Screen: NewBundleDetailScreen(b)} }
 		}
+	case tea.MouseMsg:
+		t62PickMouse(s.pl, m, 0)
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

@@ -243,6 +243,12 @@ func (s *AppleMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return tui.PushScreenMsg{Screen: NewAppleMDMPayloadsFormScreenForEdit(d)}
 		}
 
+	case tea.MouseMsg:
+		if !s.loading && s.err == "" && !s.drilling {
+			t62PickMouse(s.list, m, len(s.banner(s.viewWidth())))
+		}
+		return s, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd
@@ -329,12 +335,23 @@ func (s *AppleMDMPoliciesListScreen) View() string {
 	if s.drilling {
 		return component.Loading{Width: w, Height: h, Noun: "policy"}.View()
 	}
-	chrome := 0
-	var out []string
-	if s.drillingError != "" {
-		out = t51Wrapped(style.Error, "Could not open policy: "+safe(s.drillingError), w, 3)
-		chrome = len(out)
-	}
-	t51Sized(s.list, w, h, chrome)
+	out := s.banner(w)
+	t51Sized(s.list, w, h, len(out))
 	return strings.Join(append(out, s.list.View()), "\n")
+}
+
+// viewWidth is the width View lays out in.
+func (s *AppleMDMPoliciesListScreen) viewWidth() int {
+	if s.width <= 0 || s.height <= 0 {
+		return 80
+	}
+	return s.width
+}
+
+// banner is the open-failure lines drawn above the list.
+func (s *AppleMDMPoliciesListScreen) banner(w int) []string {
+	if s.drillingError == "" {
+		return nil
+	}
+	return t51Wrapped(style.Error, "Could not open policy: "+safe(s.drillingError), w, 3)
 }

@@ -197,6 +197,12 @@ func (s *RecipeListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return s, nil
 
+	case tea.MouseMsg:
+		if s.confirmPrompt == "" { // the prompt owns input until answered
+			t62PickMouse(s.pl, msg, 0)
+		}
+		return s, nil
+
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(msg); ok {
 			return s, cmd
