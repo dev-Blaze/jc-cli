@@ -7,11 +7,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -23,24 +27,45 @@ var newV2ClientForDirectories = api.NewV2Client
 // a broken grant (expired/revoked consent) shows red here long before
 // anyone notices sync failures.
 type DirectoriesListScreen struct {
+	session *session.Session
 	rows    []directoryRow
-	cursor  int
+	list    *component.PickList[directoryRow]
 	loading bool
-	err     string
+	loaded  bool  // a response arrived; rows is then the whole truth, even if empty
+	loadErr error // typed, so a 403 and an unconfigured 404 read differently
 	spinner spinner.Model
+	frame   int
 
 	width, height int
 }
+
+// Health is one of three states, never inferred from absence: "ok" (an OAuth
+// status without an error), "error: ..." (an OAuth error) or "unknown" (no OAuth
+// status reported, which is all that LDAP and Active Directory ever send).
+const (
+	directoryHealthOK      = "ok"
+	directoryHealthUnknown = "unknown"
+)
 
 // directoryRow is one integration, with health pre-derived.
 type directoryRow struct {
 	ID     string
 	Name   string
 	Type   string
-	Health string // "ok" or "error: <code> — <message>"
-	// Expiry is the OAuth token expiry (unix seconds as string on the
-	// wire) — informational only when present.
+	Health string // directoryHealthOK, directoryHealthUnknown or "error: <code> — <message>"
+	// Raw is the whole list entry, shown (redacted) on the detail screen.
 	Raw map[string]any
+}
+
+// healthKind is "ok", "unknown" or "error". An empty Health is unknown.
+func (r directoryRow) healthKind() string {
+	switch {
+	case r.Health == directoryHealthOK:
+		return "ok"
+	case strings.HasPrefix(r.Health, "error"):
+		return "error"
+	}
+	return "unknown"
 }
 
 // loadDirectoriesMsg carries the fetch result.
@@ -53,10 +78,42 @@ func NewDirectoriesListScreen() *DirectoriesListScreen {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
-	return &DirectoriesListScreen{spinner: sp, loading: true}
+	s := &DirectoriesListScreen{spinner: sp, loading: true}
+	s.list = component.NewPickList(component.PickListOptions[directoryRow]{
+		ID:     directoryRow.pickID,
+		Search: func(r directoryRow) string { return safe(r.Name) + " " + safe(r.Type) },
+		Row: func(r directoryRow) json.RawMessage {
+			b, _ := json.Marshal(map[string]string{"name": safe(r.Name), "type": safe(r.Type), "health": safe(r.healthText())})
+			return b
+		},
+		Specs: []component.Column{
+			{Key: "name", Title: "NAME", MinWidth: 12, Flex: 3},
+			{Key: "type", Title: "TYPE", MinWidth: 10, Flex: 2},
+			{Key: "health", Title: "HEALTH", MinWidth: 7, Flex: 3},
+		},
+		Noun: "directory integrations",
+	})
+	return s
 }
 
-func (s *DirectoriesListScreen) Title() string { return "Directories" }
+func (r directoryRow) pickID() string {
+	if r.ID != "" {
+		return r.ID
+	}
+	return r.Type + "/" + r.Name
+}
+
+func (r directoryRow) healthText() string {
+	if r.Health == "" {
+		return directoryHealthUnknown
+	}
+	return r.Health
+}
+
+// Title matches the Home label so the breadcrumb and the menu agree.
+func (s *DirectoriesListScreen) Title() string { return "Directory Integrations" }
+
+func (s *DirectoriesListScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *DirectoriesListScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
@@ -93,26 +150,31 @@ func (s *DirectoriesListScreen) loadCmd() tea.Cmd {
 	}
 }
 
-// directoryRowHealth mirrors the CLI's health derivation (see
-// internal/cmd/directories.go): "ok" unless oAuthStatus carries an
-// error.
+// directoryRowHealth derives health without reading absence as good news: an
+// oAuthStatus object without an error is "ok"; one with an error carries it;
+// no oAuthStatus at all is "unknown" (the CLI calls that "ok"; the TUI should not
+// show a green verdict nothing reported).
 func directoryRowHealth(obj map[string]any) string {
 	status, ok := obj["oAuthStatus"].(map[string]any)
 	if !ok {
-		return "ok"
+		return directoryHealthUnknown
 	}
 	errCode, _ := status["error"].(string)
 	if errCode == "" {
-		return "ok"
+		return directoryHealthOK
 	}
 	if msg, _ := status["errorMessage"].(string); msg != "" {
-		const maxMsg = 60
-		if len(msg) > maxMsg {
-			msg = msg[:maxMsg] + "…"
-		}
-		return "error: " + errCode + " — " + msg
+		return "error: " + safe(errCode) + " — " + cellTrunc(safe(msg), 60)
 	}
-	return "error: " + errCode
+	return "error: " + safe(errCode)
+}
+
+func (s *DirectoriesListScreen) refresh() tea.Cmd {
+	if s.loading {
+		return nil
+	}
+	s.loading, s.loadErr = true, nil
+	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
 func (s *DirectoriesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -124,106 +186,115 @@ func (s *DirectoriesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s.loading {
 			var cmd tea.Cmd
 			s.spinner, cmd = s.spinner.Update(m)
+			s.frame++
 			return s, cmd
 		}
 		return s, nil
 	case loadDirectoriesMsg:
 		s.loading = false
 		if m.err != nil {
-			s.err = m.err.Error()
+			s.loadErr, s.loaded, s.rows = m.err, false, nil
+			s.list.SetItems(nil)
 			return s, nil
 		}
-		s.rows = m.rows
-		s.cursor = clampScroll(s.cursor, len(s.rows))
+		s.loadErr, s.loaded, s.rows = nil, true, m.rows
+		s.list.SetItems(m.rows)
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "r":
-			if !s.loading {
-				s.loading, s.err = true, ""
-				return s, tea.Batch(s.spinner.Tick, s.loadCmd())
-			}
-		case "up", "k":
-			if s.cursor > 0 {
-				s.cursor--
-			}
-		case "down", "j":
-			if s.cursor < len(s.rows)-1 {
-				s.cursor++
-			}
-		case "enter":
-			if s.cursor < len(s.rows) {
-				row := s.rows[s.cursor]
-				return s, func() tea.Msg {
-					return tui.PushScreenMsg{Screen: NewDirectoryDetailScreen(row)}
-				}
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
+		return s, s.list.Update(m)
 	}
 	return s, nil
 }
 
-func (s *DirectoriesListScreen) View() string {
-	var b strings.Builder
+// TextInputActive is true while the filter has focus.
+func (s *DirectoriesListScreen) TextInputActive() bool { return s.ready() && s.list.Filtering() }
+
+func (s *DirectoriesListScreen) ready() bool { return s.loaded && s.loadErr == nil && !s.loading }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *DirectoriesListScreen) HelpKeys() string { return hints(s.Bindings()) }
+
+// Bindings are the keys of the current state: only retry while it failed, only
+// back while it loads, the list keys once there is something to list.
+func (s *DirectoriesListScreen) Bindings() []binding.Binding {
+	back := hid(popCmdFn, nil, "esc")
 	switch {
 	case s.loading:
-		fmt.Fprintln(&b, s.spinner.View()+" Loading directory integrations...")
-	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "+s.err))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("r retry · Esc back"))
-	default:
-		broken := 0
-		for _, r := range s.rows {
-			if r.Health != "ok" {
-				broken++
-			}
-		}
-		summary := fmt.Sprintf("%d integrations", len(s.rows))
-		if broken > 0 {
-			summary += fmt.Sprintf(" — %d with OAuth errors", broken)
-		}
-		fmt.Fprintln(&b, style.Subtitle.Render(summary))
-		fmt.Fprintln(&b)
-		fmt.Fprintf(&b, "  %-28s %-18s %s\n", "NAME", "TYPE", "HEALTH")
-		var lines []string
-		for i, r := range s.rows {
-			health := style.Success.Render("ok")
-			if r.Health != "ok" {
-				health = style.Error.Render(r.Health)
-			}
-			line := fmt.Sprintf("%-28s %-18s ", truncTUI(r.Name, 28), r.Type)
-			if i == s.cursor {
-				lines = append(lines, style.SelectedRow.Render("> "+line)+health)
-			} else {
-				lines = append(lines, "  "+line+health)
-			}
-		}
-		fmt.Fprintln(&b, renderWindowed(lines, s.cursor, s.height, 5))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Enter detail · r refresh · Esc back"))
+		return []binding.Binding{back}
+	case s.loadErr != nil || !s.loaded:
+		return []binding.Binding{adv(groupAct, 90, "r", "retry", []string{"r"}, s.refresh, nil), back}
+	case len(s.rows) == 0:
+		return []binding.Binding{adv(groupAct, 90, "r", "refresh", []string{"r"}, s.refresh, nil), back}
 	}
-	return b.String()
+	search := func(r directoryRow) string { return safe(r.Name) + " " + safe(r.Type) }
+	bs := t58PickBindings(s.list, func() int { return t58Matches(s.rows, s.list.Filter(), search) }, "detail", func(r directoryRow) tea.Cmd {
+		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewDirectoryDetailScreen(r)} }
+	})
+	return append(bs, adv(groupAct, 50, "r", "refresh", []string{"r"}, s.refresh, func() bool { return !s.list.Filtering() }))
 }
 
-// truncTUI clips a string to width with an ellipsis.
-func truncTUI(s string, width int) string {
-	if len(s) <= width {
-		return s
+func (s *DirectoriesListScreen) summary() string {
+	var ok, bad, unknown int
+	for _, r := range s.rows {
+		switch r.healthKind() {
+		case "ok":
+			ok++
+		case "error":
+			bad++
+		default:
+			unknown++
+		}
 	}
-	if width <= 1 {
-		return s[:width]
+	text := fmt.Sprintf("%d integrations", len(s.rows))
+	var parts []string
+	if bad > 0 {
+		parts = append(parts, fmt.Sprintf("%d with OAuth errors", bad))
 	}
-	return s[:width-1] + "…"
+	if unknown > 0 {
+		parts = append(parts, fmt.Sprintf("%d health unknown", unknown))
+	}
+	if len(parts) > 0 {
+		text += " — " + strings.Join(parts, ", ")
+	} else if ok > 0 {
+		text += " — all healthy"
+	}
+	return text
+}
+
+func (s *DirectoriesListScreen) View() string {
+	w, h := t58Size(s.width, s.height)
+	switch {
+	case s.loading:
+		return t58Loading(w, h, "directory integrations", s.frame)
+	case s.loadErr != nil:
+		p := component.ErrorPanel{Width: w, Height: h, Err: s.loadErr, Integration: "Directory", Actions: s.panelActions()}
+		if s.session != nil {
+			hs := s.session.Hosts()
+			p.Host, p.Region = hs.V2, hs.Region
+		}
+		return p.View()
+	case !s.loaded:
+		return t58Loading(w, h, "directory integrations", s.frame)
+	case len(s.rows) == 0:
+		return component.Empty{Width: w, Height: h, Noun: "directory integrations",
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))}}.View()
+	}
+	s.list.Width, s.list.Height = w, max(h-1, 0)
+	return style.Subtitle.Render(cellTrunc(s.summary(), w)) + "\n" + s.list.View()
+}
+
+func (s *DirectoriesListScreen) panelActions() []key.Binding {
+	return []key.Binding{key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "retry"))}
 }
 
 // DirectoryDetailScreen renders one integration in full — every field
 // the list response carries, incl. the complete OAuth error text.
 type DirectoryDetailScreen struct {
 	row           directoryRow
-	scroll        int
+	pager         t58Pager
 	width, height int
 }
 
@@ -231,52 +302,70 @@ func NewDirectoryDetailScreen(row directoryRow) *DirectoryDetailScreen {
 	return &DirectoryDetailScreen{row: row}
 }
 
-func (s *DirectoryDetailScreen) Title() string { return "Directory: " + s.row.Name }
+func (s *DirectoryDetailScreen) Title() string { return "Directory: " + safe(s.row.Name) }
 
 func (s *DirectoryDetailScreen) Init() tea.Cmd { return nil }
+
+func (s *DirectoryDetailScreen) Bindings() []binding.Binding {
+	return append(s.pager.bindings(), hid(popCmdFn, nil, "esc"))
+}
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *DirectoryDetailScreen) HelpKeys() string { return hints(s.Bindings()) }
+
+// layout rebuilds and measures the body; Bindings read what it decided.
+func (s *DirectoryDetailScreen) layout() (w, h int) {
+	w, h = t58Size(s.width, s.height)
+	s.pager.set(s.bodyLines())
+	s.pager.measure(max(h-1, 0))
+	return w, h
+}
 
 func (s *DirectoryDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.layout()
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "up", "k":
-			s.scroll = clampScroll(s.scroll-1, len(s.bodyLines()))
-		case "down", "j":
-			s.scroll = clampScroll(s.scroll+1, len(s.bodyLines()))
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
 // bodyLines builds the detail body below the pinned title — health,
-// remediation, and the (potentially large) raw-JSON dump — so the View
-// can window it and keep the footer on screen.
+// remediation, and the (potentially large) raw-JSON dump — so the pager
+// can window it and keep the footer on screen. Every server string is
+// sanitized and secret-looking fields are redacted before anything is drawn.
 func (s *DirectoryDetailScreen) bodyLines() []string {
+	name := safe(s.row.Name)
 	var lines []string
-	if s.row.Health == "ok" {
+	switch s.row.healthKind() {
+	case "ok":
 		lines = append(lines, "  Health: "+style.Success.Render("ok"))
-	} else {
-		lines = append(lines, "  Health: "+style.Error.Render(s.row.Health), "",
+	case "error":
+		lines = append(lines, "  Health: "+style.Error.Render(safe(s.row.Health)), "",
 			"  Fix: re-authorize this integration in the Admin Portal",
-			"  (Directory Integrations → "+s.row.Name+").")
+			"  (Directory Integrations → "+name+").")
+	default:
+		lines = append(lines, "  Health: "+style.Subtitle.Render("unknown"), "",
+			"  This integration reported no OAuth status (LDAP and Active Directory",
+			"  never do), so nothing here says whether it is healthy.")
 	}
 	lines = append(lines, "", style.SectionHeader.Render("Raw fields"))
-	if pretty, err := json.MarshalIndent(s.row.Raw, "  ", "  "); err == nil {
-		lines = append(lines, strings.Split("  "+string(pretty), "\n")...)
+	raw, _ := json.Marshal(s.row.Raw)
+	if pretty, err := json.MarshalIndent(session.RedactPlan(raw), "  ", "  "); err == nil {
+		for _, l := range strings.Split("  "+string(pretty), "\n") {
+			lines = append(lines, safe(l))
+		}
 	}
 	return lines
 }
 
 func (s *DirectoryDetailScreen) View() string {
-	var b strings.Builder
-	fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf("%s (%s)", s.row.Name, s.row.Type)))
-	fmt.Fprintln(&b, renderWindowed(s.bodyLines(), s.scroll, s.height, 3))
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · Esc back"))
-	return b.String()
+	w, h := s.layout()
+	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s (%s)", safe(s.row.Name), safe(s.row.Type)), w))
+	return head + "\n" + s.pager.render(w, max(h-1, 0))
 }

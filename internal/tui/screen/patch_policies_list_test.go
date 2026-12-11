@@ -79,8 +79,8 @@ func TestPatchPoliciesListScreen_FiltersGroupsAndDrills(t *testing.T) {
 	s := NewPatchPoliciesListScreen()
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runCmd(t, s, s.loadCmd())
-	if s.loading || s.err != "" {
-		t.Fatalf("load failed: %q", s.err)
+	if s.loading || s.loadErr != nil {
+		t.Fatalf("load failed: %v", s.loadErr)
 	}
 
 	view := s.View()

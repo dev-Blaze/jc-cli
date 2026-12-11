@@ -83,8 +83,8 @@ func loadDeviceSettings(t *testing.T, url string) *DeviceSettingsScreen {
 	s.SetSession(workflowTestSession())
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
 	runCmd(t, s, s.loadCmd())
-	if s.stage != dsStageBrowse || s.err != "" {
-		t.Fatalf("load failed: stage=%v err=%q", s.stage, s.err)
+	if s.stage != dsStageBrowse || s.loadErr != nil {
+		t.Fatalf("load failed: stage=%v err=%v", s.stage, s.loadErr)
 	}
 	return s
 }
@@ -222,12 +222,12 @@ func TestDeviceSettings_SaveRequiresConfirmation(t *testing.T) {
 
 func TestDeviceSettings_NoChangesSaysSo(t *testing.T) {
 	s := loadDeviceSettings(t, startDeviceSettingsSrv(t, nil).URL)
-	s.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	if s.stage == dsStageConfirm {
 		t.Error("with nothing changed there is nothing to confirm")
 	}
-	if !strings.Contains(s.flash, "No changes") {
-		t.Errorf("flash = %q", s.flash)
+	if f, ok := cmd().(tui.FlashMsg); !ok || !strings.Contains(f.Text, "No changes") {
+		t.Errorf("flash = %#v", f)
 	}
 }
 

@@ -25,7 +25,7 @@ func TestApp_PasswordPolicy_SpaceTogglesThroughFullStack(t *testing.T) {
 	app = drainApp(t, app, pp.Init()).(*tui.App)
 
 	if pp.stage != ppStageEdit {
-		t.Fatalf("screen did not reach edit stage: %v (err %q)", pp.stage, pp.err)
+		t.Fatalf("screen did not reach edit stage: %v (err %v)", pp.stage, pp.loadErr)
 	}
 	before := pp.policy["enableMinLength"]
 

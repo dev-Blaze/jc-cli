@@ -56,18 +56,19 @@ func TestTablePickerScreen_CursorMovement(t *testing.T) {
 	tp := NewTablePickerScreen(testSystemInsightsEntry(), testTables)
 	tp.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
 
-	if tp.cursor != 0 {
-		t.Errorf("initial cursor = %d, want 0", tp.cursor)
+	cur := func() string { n, _ := tp.list.Selected(); return n }
+	if cur() != "apps" {
+		t.Errorf("initial selection = %q, want apps", cur())
 	}
 
 	tp.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	if tp.cursor != 1 {
-		t.Errorf("cursor after j = %d, want 1", tp.cursor)
+	if cur() != "battery" {
+		t.Errorf("selection after j = %q, want battery", cur())
 	}
 
 	tp.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("k")})
-	if tp.cursor != 0 {
-		t.Errorf("cursor after k = %d, want 0", tp.cursor)
+	if cur() != "apps" {
+		t.Errorf("selection after k = %q, want apps", cur())
 	}
 }
 
@@ -77,7 +78,7 @@ func TestTablePickerScreen_FilterNarrowsList(t *testing.T) {
 
 	// Activate filter.
 	tp.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
-	if !tp.filtering {
+	if !tp.TextInputActive() {
 		t.Fatal("expected filtering mode")
 	}
 
@@ -85,11 +86,9 @@ func TestTablePickerScreen_FilterNarrowsList(t *testing.T) {
 	tp.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
 	tp.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
 
-	if len(tp.filtered) != 1 {
-		t.Errorf("filtered length = %d, want 1 (os_version)", len(tp.filtered))
-	}
-	if len(tp.filtered) > 0 && tp.filtered[0] != "os_version" {
-		t.Errorf("filtered[0] = %q, want 'os_version'", tp.filtered[0])
+	view := tp.View()
+	if !strings.Contains(view, "os_version") || strings.Contains(view, "battery") {
+		t.Errorf("filter os should leave only os_version:\n%s", view)
 	}
 }
 

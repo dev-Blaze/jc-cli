@@ -42,13 +42,13 @@ func TestDirectoriesListScreen_HealthAndDrill(t *testing.T) {
 	s := NewDirectoriesListScreen()
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runCmd(t, s, s.loadCmd())
-	if s.loading || s.err != "" {
-		t.Fatalf("load failed: loading=%v err=%q", s.loading, s.err)
+	if s.loading || s.loadErr != nil {
+		t.Fatalf("load failed: loading=%v err=%v", s.loading, s.loadErr)
 	}
 
 	view := s.View()
 	for _, want := range []string{
-		"2 integrations — 1 with OAuth errors",
+		"2 integrations — 1 with OAuth errors, 1 health unknown",
 		"Workspace", "Broken O365",
 		"error: invalid_grant",
 	} {
@@ -59,7 +59,9 @@ func TestDirectoriesListScreen_HealthAndDrill(t *testing.T) {
 
 	// Drill into the broken one: detail carries the full error + the
 	// Admin Portal remediation pointer.
-	s.cursor = 1
+	if !s.list.Select("d2") {
+		t.Fatal("d2 not selectable")
+	}
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("enter should push detail")
@@ -90,10 +92,10 @@ func TestDirectoriesListScreen_LoadError(t *testing.T) {
 
 	s := NewDirectoriesListScreen()
 	runCmd(t, s, s.loadCmd())
-	if s.err == "" {
+	if s.loadErr == nil {
 		t.Fatal("load error should surface")
 	}
-	if !strings.Contains(s.View(), "r retry") {
+	if !strings.Contains(s.View(), "retry") {
 		t.Errorf("error view missing retry hint:\n%s", s.View())
 	}
 }

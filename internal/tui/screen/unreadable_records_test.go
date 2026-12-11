@@ -128,14 +128,14 @@ func TestPatchPoliciesListScreen_UnreadablePolicyShowsError(t *testing.T) {
 	s := NewPatchPoliciesListScreen()
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runCmd(t, s, s.loadCmd())
-	if !strings.Contains(s.err, "policy 2 of 2 did not decode") {
-		t.Fatalf("err = %q, want the unreadable policy named", s.err)
+	if s.loadErr == nil || !strings.Contains(s.loadErr.Error(), "policy 2 of 2 did not decode") {
+		t.Fatalf("err = %v, want the unreadable policy named", s.loadErr)
 	}
 	if len(s.rows) != 0 {
 		t.Errorf("list must not be presented from fewer policies: %+v", s.rows)
 	}
 	view := s.View()
-	if !strings.Contains(view, "Error:") || strings.Contains(view, "Win updates") {
+	if !strings.Contains(view, "did not decode") || strings.Contains(view, "Win updates") {
 		t.Errorf("view must show the error, not a list:\n%s", view)
 	}
 }
@@ -155,14 +155,14 @@ func TestDirectoriesListScreen_UnreadableDirectoryShowsError(t *testing.T) {
 	s := NewDirectoriesListScreen()
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	runCmd(t, s, s.loadCmd())
-	if !strings.Contains(s.err, "directory 2 of 2 did not decode") {
-		t.Fatalf("err = %q, want the unreadable directory named", s.err)
+	if s.loadErr == nil || !strings.Contains(s.loadErr.Error(), "directory 2 of 2 did not decode") {
+		t.Fatalf("err = %v, want the unreadable directory named", s.loadErr)
 	}
 	if len(s.rows) != 0 {
 		t.Errorf("list must not be presented from fewer directories: %+v", s.rows)
 	}
 	view := s.View()
-	if !strings.Contains(view, "Error:") || strings.Contains(view, "Workspace") {
+	if !strings.Contains(view, "did not decode") || strings.Contains(view, "Workspace") {
 		t.Errorf("view must show the error, not a list:\n%s", view)
 	}
 }

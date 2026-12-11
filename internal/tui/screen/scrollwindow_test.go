@@ -147,9 +147,9 @@ func TestPasswordPolicyScreen_ShortTerminalKeepsCursorVisible(t *testing.T) {
 	if !strings.Contains(view, "more above") {
 		t.Errorf("clip marker missing in short terminal:\n%s", view)
 	}
-	// And the footer help stays on screen.
-	if !strings.Contains(view, "Ctrl+S save") {
-		t.Errorf("footer clipped:\n%s", view)
+	// The whole frame fits the height it was given.
+	if n := strings.Count(view, "\n") + 1; n > 7 {
+		t.Errorf("%d rows in a 7-row body:\n%s", n, view)
 	}
 }
 
@@ -194,14 +194,14 @@ func TestNewScreens_FooterVisibleShortTerminal(t *testing.T) {
 	}
 	dd := NewDirectoryDetailScreen(directoryRow{Name: "d", Type: "office_365", Health: "error: x", Raw: big})
 	dd.Update(tea.WindowSizeMsg{Width: 100, Height: 8})
-	if !strings.Contains(dd.View(), "Esc back") {
-		t.Errorf("directory detail footer clipped on short terminal:\n%s", dd.View())
+	if n := strings.Count(dd.View(), "\n") + 1; n > 8 || !strings.Contains(dd.View(), "of ") {
+		t.Errorf("directory detail must fit 8 rows and show its position (%d rows):\n%s", n, dd.View())
 	}
 	// Scroll down should not panic and footer stays.
 	for i := 0; i < 80; i++ {
 		dd.Update(tea.KeyMsg{Type: tea.KeyDown})
 	}
-	if !strings.Contains(dd.View(), "Esc back") {
-		t.Errorf("footer lost after scrolling")
+	if v := dd.View(); strings.Count(v, "\n")+1 > 8 || !strings.Contains(v, "of ") {
+		t.Errorf("position line lost after scrolling:\n%s", v)
 	}
 }
