@@ -58,6 +58,9 @@ func t58States() []t36State {
 		{"t58 tables filter one match", 3, push(nil, tables, rw, "/", "b", "a", "t", "t")},
 		{"t58 directories", 4, push(dirs, func() tui.Screen { return NewDirectoriesListScreen() }, rw)},
 		{"t58 directories filtering", 2, push(dirs, func() tui.Screen { return NewDirectoriesListScreen() }, rw, "/")},
+		{"t58 tables no match", 2, push(nil, tables, rw, "/", "z", "z", "z")},
+		{"t58 directories no match", 2, push(dirs, func() tui.Screen { return NewDirectoriesListScreen() }, rw, "/", "z", "z", "z")},
+		{"t58 patch no match", 2, push(patch, func() tui.Screen { return NewPatchPoliciesListScreen() }, rw, "/", "z", "z", "z")},
 		{"t58 directories error", 1, push(func(e *uxEnv) { e.Net.On("GET", "/api/v2/directories", uxStatus(http.StatusNotFound, `{}`)) }, func() tui.Screen { return NewDirectoriesListScreen() }, rw)},
 		{"t58 directories empty", 1, push(func(e *uxEnv) { e.Net.On("GET", "/api/v2/directories", uxArray(nil)) }, func() tui.Screen { return NewDirectoriesListScreen() }, rw)},
 		{"t58 directory detail", 2, push(dirs, func() tui.Screen {

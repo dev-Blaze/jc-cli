@@ -270,7 +270,7 @@ func (s *DirectoriesListScreen) View() string {
 	case s.loading:
 		return t58Loading(w, h, "directory integrations", s.frame)
 	case s.loadErr != nil:
-		p := component.ErrorPanel{Width: w, Height: h, Err: s.loadErr, Integration: "directory", Actions: s.panelActions()}
+		p := component.ErrorPanel{Width: w, Height: h, Err: s.loadErr, Integration: "Directory", Actions: s.panelActions()}
 		if s.session != nil {
 			hs := s.session.Hosts()
 			p.Host, p.Region = hs.V2, hs.Region
