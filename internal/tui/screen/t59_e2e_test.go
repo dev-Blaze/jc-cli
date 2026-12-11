@@ -469,12 +469,12 @@ func TestT59E2ESSOLast24hIsATypedInsightsDestination(t *testing.T) {
 	if d.Resource != "insights" || d.InsightsScope != InsightsScopeSSO24h || d.Validate() != nil {
 		t.Fatalf("%#v", d)
 	}
-	svc, last, err := ParseInsightsScope(d.InsightsScope)
-	if err != nil || svc != "sso" || last != "24h" {
-		t.Fatal(svc, last, err)
+	sc, err := ParseInsightsScope(d.InsightsScope)
+	if err != nil || sc.Service != "sso" || sc.Last != "24h" {
+		t.Fatal(sc, err)
 	}
-	for _, bad := range []string{"service=nope;last=24h", "service=sso;last=2y", "service=sso", "x", "service=sso;last=24h;a=b"} {
-		if _, _, err := ParseInsightsScope(bad); err == nil {
+	for _, bad := range []string{"service=nope;last=24h", "service=sso;last=2y", "x", "service=sso;last=24h;a=b"} {
+		if _, err := ParseInsightsScope(bad); err == nil {
 			t.Fatalf("%q accepted", bad)
 		}
 	}

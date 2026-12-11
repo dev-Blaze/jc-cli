@@ -22,7 +22,7 @@ import (
 // object's detail screen (Label is only its display name). Query/Sort open the
 // entry's list with that query applied before the first fetch; Query is the
 // canonical chip text documented on session.Destination and built with
-// EncodeDestinationQuery. InsightsScope ("service=sso;last=24h", see ParseInsightsScope) opens the
+// EncodeDestinationQuery. InsightsScope (see insights_scope.go) opens the
 // Insights form preset to that service and range.
 type Destination struct {
 	session.Destination
@@ -63,7 +63,7 @@ func (d Destination) Validate() error {
 		if d.Resource != "insights" || d.ID != "" || d.hasQuery() {
 			return errors.New("an insights scope belongs to the insights destination alone")
 		}
-		_, _, err := ParseInsightsScope(d.InsightsScope)
+		_, err := ParseInsightsScope(d.InsightsScope)
 		return err
 	}
 	if d.ID != "" {
@@ -185,11 +185,7 @@ func (r *DestinationResolver) Screen(d Destination) (tui.Screen, error) {
 		return nil, fmt.Errorf("%w %q", ErrUnknownDestination, safe(d.Resource))
 	}
 	if d.InsightsScope != "" {
-		f := NewInsightsFormScreen(e)
-		if err := applyInsightsScope(f, d.InsightsScope); err != nil {
-			return nil, err
-		}
-		return f, nil
+		return NewInsightsFormScreenForDestination(e, d.Destination), nil
 	}
 	if d.ID == "" && !d.hasQuery() {
 		return r.EntryScreen(e), nil

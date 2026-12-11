@@ -601,22 +601,15 @@ func TestT56ModalKeysOwnTheKeyboard(t *testing.T) {
 func TestT56InsightsDestinationIsScopedAndOpensInsights(t *testing.T) {
 	user := t43Detail(t, "users", t36UserID, "Display Name", `{"_id":"`+t36UserID+`","username":"alice","displayname":"Display Name"}`, 100, 30)
 	dest, ok := user.insightsDestination()
-	if !ok || dest.Resource != "insights" || dest.InsightsScope != "user:alice" || dest.ID != "" || dest.Query != "" {
+	if !ok || dest.Resource != "insights" || dest.InsightsScope != "user=alice" || dest.ID != "" || dest.Query != "" {
 		t.Fatalf("user destination = %+v ok=%v", dest, ok)
 	}
 	dev := t43Detail(t, "devices", "5f1b2c3d4e5f6a7b8c0000d1", "JDOE-MBP", `{"_id":"5f1b2c3d4e5f6a7b8c0000d1","hostname":"JDOE-MBP"}`, 100, 30)
-	if dest, ok = dev.insightsDestination(); !ok || dest.InsightsScope != "device:5f1b2c3d4e5f6a7b8c0000d1" {
+	if dest, ok = dev.insightsDestination(); !ok || dest.InsightsScope != "device=5f1b2c3d4e5f6a7b8c0000d1" {
 		t.Fatalf("device destination = %+v", dest)
 	}
-	for _, s := range []string{dest.InsightsScope, "user:a:b"} {
-		if k, v, ok := ParseInsightsScope(s); !ok || InsightsScope(k, v) != s {
-			t.Errorf("scope %q does not round trip", s)
-		}
-	}
-	for _, s := range []string{"", "user:", "device", "group:x", ":x"} {
-		if _, _, ok := ParseInsightsScope(s); ok {
-			t.Errorf("scope %q parsed", s)
-		}
+	if sc, err := ParseInsightsScope(dest.InsightsScope); err != nil || sc.Device != "5f1b2c3d4e5f6a7b8c0000d1" {
+		t.Errorf("device scope does not round trip: %+v %v", sc, err)
 	}
 	// Never empty or unfiltered: without a username there is no scope and no screen.
 	for name, d := range map[string]*DetailScreen{

@@ -125,9 +125,11 @@ func ScreenDestination(entries []tui.ResourceEntry, s tui.Screen) (Destination, 
 		return Destination{Destination: session.Destination{Resource: v.entry.Key, ID: v.id}, Label: safe(v.name)}, true
 	case *InsightsFormScreen:
 		d := session.Destination{Resource: "insights"}
+		sc := v.scope
 		if v.serviceIdx > 0 {
-			d.InsightsScope = EncodeInsightsScope(api.ValidInsightsServices[v.serviceIdx], insightsTimeRangePresets[v.timeRangeIdx])
+			sc.Service, sc.Last = api.ValidInsightsServices[v.serviceIdx], insightsTimeRangePresets[v.timeRangeIdx]
 		}
+		d.InsightsScope = EncodeInsightsScope(sc)
 		return Destination{Destination: d}, true
 	case nil:
 		return Destination{}, false

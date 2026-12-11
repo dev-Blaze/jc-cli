@@ -264,28 +264,14 @@ func (d *DetailScreen) insightsScope() (string, bool) {
 	switch d.entry.Key {
 	case "users":
 		if u := strings.TrimSpace(component.ExtractName(d.data, "username")); u != "" {
-			return InsightsScope("user", u), true
+			return EncodeInsightsScope(InsightsScopeSpec{User: u}), true
 		}
 	case "devices":
 		if d.id != "" {
-			return InsightsScope("device", d.id), true
+			return EncodeInsightsScope(InsightsScopeSpec{Device: d.id}), true
 		}
 	}
 	return "", false
-}
-
-// InsightsScope is the one encoding of Destination.InsightsScope: "kind:value",
-// kind "user" (value: username) or "device" (value: system ID).
-func InsightsScope(kind, value string) string { return kind + ":" + value }
-
-// ParseInsightsScope is the inverse of InsightsScope; ok is false for anything
-// that is not a known kind with a non-empty value.
-func ParseInsightsScope(s string) (kind, value string, ok bool) {
-	kind, value, found := strings.Cut(s, ":")
-	if !found || value == "" || (kind != "user" && kind != "device") {
-		return "", "", false
-	}
-	return kind, value, true
 }
 
 // insightsDestination is where i goes: the Insights screen scoped to this object.
