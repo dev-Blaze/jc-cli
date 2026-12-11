@@ -389,8 +389,8 @@ func (l *ListScreen) runBulkEach(a session.Action) {
 // bulkConfirmKey hands a key to the open plan and collects what it started.
 func (l *ListScreen) bulkConfirmKey(msg tea.KeyMsg) tea.Cmd {
 	st := l.bulk
-	if st == nil || st.confirm == nil {
-		return nil
+	if st == nil || st.phase != bulkConfirm || st.confirm == nil {
+		return nil // every other phase ignores keys it has no binding for
 	}
 	st.ran = false
 	st.confirm.Update(msg)
