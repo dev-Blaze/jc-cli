@@ -1,16 +1,33 @@
 package screen
 
 import (
+	"strings"
 	"testing"
 
-	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
+	"github.com/TheJumpCloud/jc-cli/internal/tui"
 )
 
 // These tests run against the real embedded catalog (the apple_mdm
 // package's go:embed of Apple's Release-v26.4 schemas). The catalog
 // parse is cheap and cached, so this is fast and we don't have to
 // fight Catalog's unexported fields to stub it.
+
+func applePayloadsList(t *testing.T) *AppleMDMPayloadsListScreen {
+	t.Helper()
+	s := NewAppleMDMPayloadsListScreen()
+	s.Init()
+	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	return s
+}
+
+func typeInto(s tea.Model, text string) {
+	for _, r := range text {
+		s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+}
 
 func TestAppleMDMPayloadsListScreen_LoadsRealCatalog(t *testing.T) {
 	s := NewAppleMDMPayloadsListScreen()
@@ -30,174 +47,133 @@ func TestAppleMDMPayloadsListScreen_LoadsRealCatalog(t *testing.T) {
 }
 
 func TestAppleMDMPayloadsListScreen_Filter_NarrowsByTitleAndDescription(t *testing.T) {
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
-	pre := len(s.filtered)
-
-	// Substring against title — pin to a well-known payload that's
-	// covered by the apple_mdm package's TestCatalog_WellKnownPayloads.
-	s.filter.SetValue("Firewall")
-	s.applyFilter()
-	if len(s.filtered) == 0 {
-		t.Error("filter 'Firewall' should match com.apple.security.firewall")
+	s := applePayloadsList(t)
+	s.Update(keyRune('/'))
+	typeInto(s, "Firewall")
+	got, ok := s.list.Selected()
+	if !ok {
+		t.Fatal("filter 'Firewall' should match com.apple.security.firewall")
 	}
-	for _, p := range s.filtered {
-		hay := p.Type + " " + p.Title + " " + p.Description
-		if !containsCaseInsensitive(hay, "firewall") {
-			t.Errorf("leak: %s doesn't contain 'firewall'", p.Type)
-		}
+	if hay := got.Type + " " + got.Title + " " + got.Description; !containsCaseInsensitive(hay, "firewall") {
+		t.Errorf("leak: %s doesn't contain 'firewall'", got.Type)
 	}
-
 	// No matches at all.
-	s.filter.SetValue("zzzdefinitelynotreal")
-	s.applyFilter()
-	if len(s.filtered) != 0 {
-		t.Errorf("nonsense filter should match nothing, got %d", len(s.filtered))
+	s.Update(tea.KeyMsg{Type: tea.KeyEsc}) // clear text
+	typeInto(s, "zzzdefinitelynotreal")
+	if _, ok := s.list.Selected(); ok {
+		t.Error("nonsense filter should match nothing")
 	}
-
 	// Clearing restores the full set.
-	s.filter.SetValue("")
-	s.applyFilter()
-	if len(s.filtered) != pre {
-		t.Errorf("empty filter should restore %d rows, got %d", pre, len(s.filtered))
+	s.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if _, ok := s.list.Selected(); !ok || s.list.Filter() != "" {
+		t.Errorf("clearing the filter should restore rows (filter=%q)", s.list.Filter())
 	}
 }
 
-func TestAppleMDMPayloadsListScreen_FilterClampsCursor(t *testing.T) {
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
-	s.cursor = len(s.filtered) - 1
-	// Narrow to a small subset; cursor must clamp into range.
-	s.filter.SetValue("wifi")
-	s.applyFilter()
-	if s.cursor >= len(s.filtered) {
-		t.Errorf("cursor %d out of range after filter (len=%d)", s.cursor, len(s.filtered))
+func TestAppleMDMPayloadsListScreen_FilterKeepsCursorInRange(t *testing.T) {
+	s := applePayloadsList(t)
+	s.Update(keyRune('G'))
+	last, _ := s.list.Selected()
+	s.Update(keyRune('/'))
+	typeInto(s, "wifi")
+	got, ok := s.list.Selected()
+	if !ok {
+		t.Fatal("wifi should match at least one payload")
+	}
+	if got.ID == last.ID && !containsCaseInsensitive(got.Type+got.Title+got.Description, "wifi") {
+		t.Errorf("cursor stayed on an item the filter hides: %s", got.ID)
 	}
 }
 
 func TestAppleMDMPayloadsListScreen_EscPopsWhenNotFiltering(t *testing.T) {
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
+	s := applePayloadsList(t)
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if cmd == nil {
 		t.Fatal("expected a pop cmd, got nil")
 	}
-	if cmd() == nil {
-		t.Error("pop cmd returned nil msg")
+	if _, ok := cmd().(tui.PopScreenMsg); !ok {
+		t.Error("esc should pop the screen")
 	}
 }
 
 func TestAppleMDMPayloadsListScreen_SlashEntersFilter_EscExits(t *testing.T) {
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
-	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	if !s.filtering {
+	s := applePayloadsList(t)
+	s.Update(keyRune('/'))
+	if !s.TextInputActive() {
 		t.Error("/ should enter filter mode")
 	}
-	s.filter.SetValue("nonsense")
-	s.applyFilter()
-	s.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if s.filtering {
-		t.Error("Esc should exit filter mode")
+	typeInto(s, "nonsense")
+	s.Update(tea.KeyMsg{Type: tea.KeyEsc}) // clears the text
+	if s.list.Filter() != "" || !s.TextInputActive() {
+		t.Errorf("first Esc clears the text and keeps the prompt, filter=%q", s.list.Filter())
 	}
-	if s.filter.Value() != "" {
-		t.Errorf("Esc should clear filter value, got %q", s.filter.Value())
+	s.Update(tea.KeyMsg{Type: tea.KeyEsc}) // closes the prompt
+	if s.TextInputActive() {
+		t.Error("second Esc should exit filter mode")
 	}
 }
 
 func TestAppleMDMPayloadsListScreen_FilterDoesNotCorruptCatalog(t *testing.T) {
-	// Regression guard for Bugbot PR #52 re-review. Pre-fix:
-	//   1. applyFilter with empty query: s.filtered = s.all (alias).
-	//   2. applyFilter with non-empty query: s.filtered = s.filtered[:0]
-	//      then append — appends went through s.all's backing array.
-	//   3. s.all's contents were silently overwritten with filtered
-	//      results; the next empty-query cycle saw a corrupted catalog.
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
+	// Regression guard for Bugbot PR #52 re-review: a filter cycle must
+	// never rewrite the catalog the list was built from.
+	s := applePayloadsList(t)
 	originalLen := len(s.all)
 	if originalLen == 0 {
 		t.Fatal("catalog empty — cannot exercise regression")
 	}
-	// Snapshot the first entry's Type so we can detect overwrite.
 	firstType := s.all[0].Type
-
-	// Cycle: empty → narrow → empty. Pre-fix the second empty round
-	// would not match the original first round because s.all had
-	// been overwritten by the narrow round's appends.
-	s.filter.SetValue("")
-	s.applyFilter()
-	s.filter.SetValue("xyz_unlikely_match_string_that_filters_to_one_or_few")
-	s.applyFilter()
-	s.filter.SetValue("")
-	s.applyFilter()
-
-	if len(s.all) != originalLen {
-		t.Errorf("s.all length changed: %d → %d (filter corrupted backing array)", originalLen, len(s.all))
+	for i := 0; i < 2; i++ {
+		s.Update(keyRune('/'))
+		typeInto(s, "xyz_unlikely_match_string_that_filters_to_one_or_few")
+		s.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		s.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	}
-	if s.all[0].Type != firstType {
-		t.Errorf("s.all[0] mutated: %q → %q (filter aliased the slice)", firstType, s.all[0].Type)
+	if len(s.all) != originalLen || s.all[0].Type != firstType {
+		t.Errorf("catalog changed: len %d→%d first %q→%q", originalLen, len(s.all), firstType, s.all[0].Type)
+	}
+	if _, ok := s.list.Selected(); !ok {
+		t.Error("the full list should be back after clearing the filter")
 	}
 }
 
 func TestAppleMDMPayloadsListScreen_EnterOpensDetailScreen(t *testing.T) {
-	s := NewAppleMDMPayloadsListScreen()
-	s.Init()
-	if len(s.filtered) == 0 {
+	s := applePayloadsList(t)
+	want, ok := s.list.Selected()
+	if !ok {
 		t.Fatal("no payloads in catalog")
 	}
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("Enter should produce a push cmd")
 	}
-	msg := cmd()
-	push, ok := msg.(interface{ marker() })
-	_ = push
-	_ = ok
-	// We can't import internal/tui from this test file to type-assert
-	// against PushScreenMsg without an import cycle through the screen
-	// package; instead just verify a non-nil msg was produced. The
-	// detail screen is exercised by TestAppleMDMPayloadsShowScreen.
-	if msg == nil {
-		t.Error("push cmd returned nil msg")
+	push, ok := cmd().(tui.PushScreenMsg)
+	if !ok {
+		t.Fatalf("Enter should push, got %T", cmd())
+	}
+	show, ok := push.Screen.(*AppleMDMPayloadsShowScreen)
+	if !ok || show.payload.ID != want.ID {
+		t.Fatalf("Enter should open the selected payload %q, got %#v", want.ID, push.Screen)
 	}
 }
 
-// containsCaseInsensitive — local helper so the test doesn't import strings
-// (already imported by other files in the package).
+func TestAppleMDMPayloadsListScreen_ErrorStateOffersReload(t *testing.T) {
+	uxSwap(t, &applePayloadCatalogLoader, func() (*apple_mdm.Catalog, error) { return nil, t51Err("catalog gone") })
+	s := NewAppleMDMPayloadsListScreen()
+	s.Init()
+	s.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if !strings.Contains(s.View(), "Error loading catalog") {
+		t.Fatalf("view should name the failure:\n%s", s.View())
+	}
+	if h := s.HelpKeys(); !strings.Contains(h, "r:reload") || !strings.Contains(h, "esc:back") {
+		t.Errorf("error state hints = %q", h)
+	}
+}
+
+type t51Err string
+
+func (e t51Err) Error() string { return string(e) }
+
+// containsCaseInsensitive reports whether s contains substr, ignoring case.
 func containsCaseInsensitive(s, substr string) bool {
-	return indexCaseInsensitive(s, substr) >= 0
+	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
-
-func indexCaseInsensitive(s, substr string) int {
-	if substr == "" {
-		return 0
-	}
-	for i := 0; i+len(substr) <= len(s); i++ {
-		if equalFold(s[i:i+len(substr)], substr) {
-			return i
-		}
-	}
-	return -1
-}
-
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ai, bi := a[i], b[i]
-		if 'A' <= ai && ai <= 'Z' {
-			ai += 'a' - 'A'
-		}
-		if 'A' <= bi && bi <= 'Z' {
-			bi += 'a' - 'A'
-		}
-		if ai != bi {
-			return false
-		}
-	}
-	return true
-}
-
-// unused but referenced by future tests on the detail screen
-var _ = apple_mdm.Payload{}

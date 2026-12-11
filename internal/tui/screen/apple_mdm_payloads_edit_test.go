@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 )
 
@@ -188,25 +190,14 @@ func TestFormScreen_EditPreservesUnsupportedKeysFromOriginal(t *testing.T) {
 }
 
 func TestAppleMDMPoliciesListScreen_DrillingGuardsDoubleEnter(t *testing.T) {
-	// Bugbot PR #54 review: openSelected didn't check s.drilling, so
-	// repeated Enter taps queued multiple GET+decode goroutines that
-	// each fired PushScreenMsg on success.
-	s := NewAppleMDMPoliciesListScreen()
-	s.loading = false
-	s.all = []policyRow{{ID: "1", Name: "test", Template: "custom_mdm_profile_darwin"}}
-	s.applyFilter()
-	// First Enter starts a drill-in.
-	_, cmd1 := s.openSelected()
-	if cmd1 == nil {
-		t.Fatal("first Enter should produce a decode cmd")
+	// Bugbot PR #54 review: Enter while a decode was in flight queued
+	// another GET+decode, each of which pushed an edit screen on success.
+	s := policiesWith(t, policyRow{ID: "1", Name: "test", Template: "custom_mdm_profile_darwin"})
+	_, cmd1 := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd1 == nil || !s.drilling {
+		t.Fatal("first Enter should start a decode")
 	}
-	if !s.drilling {
-		t.Fatal("drilling should be set after first Enter")
-	}
-	// Second Enter while drilling should return no cmd (no new
-	// goroutine).
-	_, cmd2 := s.openSelected()
-	if cmd2 != nil {
+	if _, cmd2 := s.Update(tea.KeyMsg{Type: tea.KeyEnter}); cmd2 != nil {
 		t.Error("second Enter should be a no-op while drilling")
 	}
 }
@@ -231,33 +222,37 @@ func TestAppleMDMMultiPayloadGuardScreen_Renders(t *testing.T) {
 }
 
 func TestAppleMDMPoliciesListScreen_FilterByNameAndTemplate(t *testing.T) {
+	s := policiesWith(t,
+		policyRow{ID: "1", Name: "firewall enforce", Template: "custom_mdm_profile_darwin"},
+		policyRow{ID: "2", Name: "wifi corp", Template: "custom_mdm_profile_darwin"},
+		policyRow{ID: "3", Name: "iOS restrictions", Template: "custom_mdm_profile_ios"})
+	filterTo := func(q string) string {
+		s.Update(keyRune('/'))
+		typeInto(s, q)
+		p, _ := s.list.Selected()
+		s.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		s.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		return p.ID
+	}
+	if got := filterTo("fire"); got != "1" {
+		t.Errorf("filter 'fire' should narrow to firewall, got %q", got)
+	}
+	if got := filterTo("_ios"); got != "3" {
+		t.Errorf("filter '_ios' should match the iOS-template policy, got %q", got)
+	}
+	if got := filterTo("zzz"); got != "" {
+		t.Errorf("a filter with no match selects nothing, got %q", got)
+	}
+	if p, ok := s.list.Selected(); !ok || p.ID == "" {
+		t.Error("clearing the filter should restore the rows")
+	}
+}
+
+// policiesWith is a loaded policies list over synthetic rows.
+func policiesWith(t *testing.T, rows ...policyRow) *AppleMDMPoliciesListScreen {
+	t.Helper()
 	s := NewAppleMDMPoliciesListScreen()
-	// Inject synthetic policy rows so we don't go through the live
-	// fetcher. The screen treats s.all + applyFilter as the source of
-	// truth for what View() renders.
-	s.all = []policyRow{
-		{ID: "1", Name: "firewall enforce", Template: "custom_mdm_profile_darwin"},
-		{ID: "2", Name: "wifi corp", Template: "custom_mdm_profile_darwin"},
-		{ID: "3", Name: "iOS restrictions", Template: "custom_mdm_profile_ios"},
-	}
-	s.loading = false
-	s.applyFilter()
-	if len(s.filtered) != 3 {
-		t.Fatalf("pre-filter want 3, got %d", len(s.filtered))
-	}
-	s.filter.SetValue("fire")
-	s.applyFilter()
-	if len(s.filtered) != 1 || s.filtered[0].ID != "1" {
-		t.Errorf("filter 'fire' should narrow to firewall, got %v", s.filtered)
-	}
-	s.filter.SetValue("_ios")
-	s.applyFilter()
-	if len(s.filtered) != 1 || s.filtered[0].ID != "3" {
-		t.Errorf("filter '_ios' should match the iOS-template policy, got %v", s.filtered)
-	}
-	s.filter.SetValue("")
-	s.applyFilter()
-	if len(s.filtered) != 3 {
-		t.Errorf("clearing filter should restore 3, got %d", len(s.filtered))
-	}
+	s.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	s.Update(loadPoliciesMsg{policies: rows})
+	return s
 }

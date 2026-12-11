@@ -1,14 +1,17 @@
 package screen
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -19,39 +22,57 @@ var applePayloadCatalogLoader = func() (*apple_mdm.Catalog, error) {
 }
 
 // AppleMDMPayloadsListScreen browses the vendored Apple Configuration
-// Profile catalog. Mirrors RecipeListScreen's shape (filter input +
-// cursor + keybindings) so the UX is consistent across offline-data
-// browsers.
+// Profile catalog. It is a PickList over the embedded schemas, so it works
+// offline and needs no session beyond the write gate on the screens it opens.
 type AppleMDMPayloadsListScreen struct {
-	all       []apple_mdm.Payload
-	filtered  []apple_mdm.Payload
-	cursor    int
-	filter    textinput.Model
-	filtering bool
-	width     int
-	height    int
-	err       string
-	loaded    bool
-	release   string
+	session       *session.Session
+	list          *component.PickList[apple_mdm.Payload]
+	all           []apple_mdm.Payload
+	width, height int
+	err           string
+	loaded        bool
+	release       string
 }
 
 // NewAppleMDMPayloadsListScreen builds a fresh list screen. The
 // catalog load happens in Init so tests can inject a stub via
 // applePayloadCatalogLoader.
 func NewAppleMDMPayloadsListScreen() *AppleMDMPayloadsListScreen {
-	ti := textinput.New()
-	ti.Placeholder = "Type to filter payloads (type, title, description)..."
-	ti.CharLimit = 64
-	return &AppleMDMPayloadsListScreen{filter: ti}
+	pl := component.NewPickList(component.PickListOptions[apple_mdm.Payload]{
+		ID:     func(p apple_mdm.Payload) string { return p.ID },
+		Search: func(p apple_mdm.Payload) string { return p.Type + " " + p.Title + " " + p.Description },
+		Row: func(p apple_mdm.Payload) json.RawMessage {
+			title := p.Title
+			if title == "" {
+				title = t51Dash()
+			}
+			plat := strings.Join(availablePlatformsForList(p.SupportedOS), ",")
+			b, _ := json.Marshal(map[string]string{"type": safe(p.Type), "title": safe(title), "platforms": safe(plat)})
+			return b
+		},
+		Specs: []component.Column{
+			{Key: "type", Title: "TYPE", MinWidth: 20, Flex: 3},
+			{Key: "title", Title: "TITLE", MinWidth: 10, Flex: 2},
+			{Key: "platforms", Title: "PLATFORMS", MinWidth: 9, Flex: 1},
+		},
+		Noun: "Apple payloads",
+	})
+	pl.Loading = true
+	return &AppleMDMPayloadsListScreen{list: pl}
 }
 
-func (s *AppleMDMPayloadsListScreen) Title() string { return "Apple MDM payloads" }
+// SetSession attaches the session; it decides whether the screens this one
+// opens offer to create a policy.
+func (s *AppleMDMPayloadsListScreen) SetSession(v *session.Session) { s.session = v }
 
-// TextInputActive lets the app-level GlobalKeyMap suppress single-key
-// shortcuts (q to quit) while the filter input has focus. Mirrors the
-// RecipeListScreen pattern; see the comment there for why this isn't
-// just `return s.filtering` in screens with confirmation prompts.
-func (s *AppleMDMPayloadsListScreen) TextInputActive() bool { return s.filtering }
+// Title matches the Home label.
+func (s *AppleMDMPayloadsListScreen) Title() string { return "Apple MDM Payloads" }
+
+// TextInputActive keeps q, ? and the other shell keys out of the filter.
+func (s *AppleMDMPayloadsListScreen) TextInputActive() bool { return s.list.Filtering() }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *AppleMDMPayloadsListScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *AppleMDMPayloadsListScreen) Init() tea.Cmd {
 	s.loadCatalog()
@@ -62,204 +83,87 @@ func (s *AppleMDMPayloadsListScreen) loadCatalog() {
 	cat, err := applePayloadCatalogLoader()
 	if err != nil {
 		s.err = err.Error()
+		s.list.Loading, s.list.Err = false, fmt.Errorf("Error loading catalog: %w", err)
 		return
 	}
+	s.err = ""
 	s.all = cat.All()
 	s.release = cat.Release
-	s.applyFilter()
+	s.list.Loading, s.list.Err = false, nil
+	s.list.SetItems(s.all)
 	s.loaded = true
-}
-
-func (s *AppleMDMPayloadsListScreen) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(s.filter.Value()))
-	// Always allocate a fresh slice for s.filtered. Pre-fix the
-	// empty-query branch aliased s.filtered to s.all, and the next
-	// non-empty filter's `s.filtered[:0]` + append silently
-	// overwrote s.all's contents — the operator saw a corrupt
-	// catalog after the first filter cycle (Bugbot PR #52 review).
-	if q == "" {
-		s.filtered = append([]apple_mdm.Payload(nil), s.all...)
-		s.clampCursor()
-		return
-	}
-	s.filtered = nil
-	for _, p := range s.all {
-		hay := strings.ToLower(p.Type + " " + p.Title + " " + p.Description)
-		if strings.Contains(hay, q) {
-			s.filtered = append(s.filtered, p)
-		}
-	}
-	s.clampCursor()
-}
-
-func (s *AppleMDMPayloadsListScreen) clampCursor() {
-	if s.cursor >= len(s.filtered) {
-		s.cursor = len(s.filtered) - 1
-	}
-	if s.cursor < 0 {
-		s.cursor = 0
-	}
 }
 
 func (s *AppleMDMPayloadsListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
-		return s, nil
 	case tea.KeyMsg:
-		if s.filtering {
-			return s.updateFilterMode(m)
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
-		return s.updateBrowseMode(m)
+		if s.err == "" {
+			return s, s.list.Update(m) // filter text
+		}
 	}
 	return s, nil
 }
 
-func (s *AppleMDMPayloadsListScreen) updateFilterMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		s.filtering = false
-		s.filter.Blur()
-		s.filter.SetValue("")
-		s.applyFilter()
-		return s, nil
-	case "enter":
-		s.filtering = false
-		s.filter.Blur()
-		return s.openSelected()
-	case "up", "ctrl+p":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "ctrl+n":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-		return s, nil
+// Bindings are the keys of the current state; footer, help and dispatch share them.
+func (s *AppleMDMPayloadsListScreen) Bindings() []binding.Binding {
+	back := adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, func() bool { return s.list.Filter() == "" })
+	switch {
+	case s.err != "":
+		return []binding.Binding{adv(groupAct, 90, "r", "reload", []string{"r"}, s.reload, nil), back}
+	case s.list.Filtering():
+		return t51PickBindings(s.list, "", nil)
 	}
-	var cmd tea.Cmd
-	s.filter, cmd = s.filter.Update(msg)
-	s.applyFilter()
-	return s, cmd
+	selected := func() bool { _, ok := s.list.Selected(); return ok }
+	bs := t51PickBindings(s.list, "open", s.openRow)
+	return append(bs,
+		adv(groupAct, 50, "r", "reload", []string{"r"}, s.reload, nil),
+		adv(groupAct, 40, "y", "copy type", []string{"y"}, func() tea.Cmd {
+			if p, ok := s.list.Selected(); ok {
+				return copyCLI(p.Type)
+			}
+			return nil
+		}, selected),
+		back)
 }
 
-func (s *AppleMDMPayloadsListScreen) updateBrowseMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		return s.openSelected()
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "j", "down":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-	case "g":
-		s.cursor = 0
-	case "G":
-		s.cursor = len(s.filtered) - 1
-		s.clampCursor()
-	case "/":
-		s.filtering = true
-		return s, s.filter.Focus()
-	case "r":
-		s.loadCatalog()
-		return s, func() tea.Msg { return tui.FlashMsg{Text: "Catalog reloaded"} }
+func (s *AppleMDMPayloadsListScreen) reload() tea.Cmd {
+	s.loadCatalog()
+	if s.err != "" {
+		return nil
 	}
-	return s, nil
+	return flashCmd("Catalog reloaded", component.Info)
 }
 
-func (s *AppleMDMPayloadsListScreen) openSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
-		return s, nil
-	}
-	p := s.filtered[s.cursor]
-	return s, func() tea.Msg {
+func (s *AppleMDMPayloadsListScreen) openRow(p apple_mdm.Payload) tea.Cmd {
+	return func() tea.Msg {
 		return tui.PushScreenMsg{Screen: NewAppleMDMPayloadsShowScreen(p)}
 	}
 }
 
-// View renders the catalog as a header + filter line + aligned table.
-// We hand-roll the table (no shared table component renders today —
-// see Recon report) so column widths can adapt to the terminal width.
+// View renders the catalog count line and the table.
 func (s *AppleMDMPayloadsListScreen) View() string {
-	if !s.loaded && s.err == "" {
-		return "Loading Apple MDM catalog..."
+	w, h := s.width, s.height
+	if w <= 0 || h <= 0 {
+		w, h = 80, 24
 	}
-	if s.err != "" {
-		return style.Error.Render("Error loading catalog: " + s.err)
+	head := ""
+	if s.loaded {
+		head = style.Subtitle.Render(cellTrunc(fmt.Sprintf("%d payloads · release %s", len(s.all), safe(s.release)), w))
 	}
-
-	var b strings.Builder
-
-	// Filter bar or count line
-	if s.filtering {
-		b.WriteString(s.filter.View())
-	} else {
-		b.WriteString(style.Subtitle.Render(fmt.Sprintf(
-			"%d of %d payloads · release %s · press / to filter, Enter to drill in, Esc to go back",
-			len(s.filtered), len(s.all), s.release)))
+	chrome := 0
+	if head != "" {
+		chrome = 1
 	}
-	b.WriteString("\n\n")
-
-	// Column widths sized to leave room for PLATFORMS at the right.
-	// Hardcoded for now; a future improvement is to use s.width and
-	// truncate Title more aggressively on narrow terminals.
-	const typeW, titleW = 48, 30
-
-	b.WriteString(style.TableHeader.Render(fmt.Sprintf(
-		"  %-*s  %-*s  %s", typeW, "TYPE", titleW, "TITLE", "PLATFORMS")))
-	b.WriteString("\n")
-
-	if len(s.filtered) == 0 {
-		b.WriteString(style.DimRow.Render("  (no payloads match)"))
-		return b.String()
+	t51Sized(s.list, w, h, chrome)
+	if head == "" {
+		return s.list.View()
 	}
-
-	// Cap the visible window to the terminal height minus the header
-	// rows so we don't write past the screen. Bubbletea wraps but the
-	// visual result is jarring; truncate is cleaner.
-	visible := len(s.filtered)
-	if s.height > 0 {
-		// Header consumes ~5 rows (subtitle + blank + table header + ...).
-		maxRows := s.height - 6
-		if maxRows > 0 && maxRows < visible {
-			visible = maxRows
-		}
-	}
-	// Scroll so the cursor stays in view.
-	start := 0
-	if s.cursor >= visible {
-		start = s.cursor - visible + 1
-	}
-	end := start + visible
-	if end > len(s.filtered) {
-		end = len(s.filtered)
-	}
-
-	for i := start; i < end; i++ {
-		p := s.filtered[i]
-		title := p.Title
-		if title == "" {
-			title = "—"
-		}
-		platforms := strings.Join(availablePlatformsForList(p.SupportedOS), ",")
-		row := fmt.Sprintf("%-*s  %-*s  %s",
-			typeW, truncateTUI(p.Type, typeW),
-			titleW, truncateTUI(title, titleW),
-			platforms)
-		if i == s.cursor {
-			b.WriteString(style.SelectedRow.Render("> " + row))
-		} else {
-			b.WriteString(style.NormalRow.Render("  " + row))
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
+	return head + "\n" + s.list.View()
 }
 
 // applePlatforms is the display order for the PLATFORMS column. Matches
@@ -278,15 +182,15 @@ func availablePlatformsForList(s apple_mdm.SupportedOS) []string {
 	return out
 }
 
-// truncateTUI clips a string to width n, replacing the trailing
-// characters with "…". Single-character ellipsis (vs "...") keeps the
-// table column widths predictable.
-func truncateTUI(s string, n int) string {
-	if len(s) <= n {
-		return s
+// truncateTUI clips a string to n terminal cells, ending with an ellipsis.
+// It is the compatibility wrapper other screens still call: cell-safe (wide
+// and combining characters), and it strips terminal controls first.
+func truncateTUI(s string, n int) string { return cellTrunc(safe(s), n) }
+
+// t51Dash is the placeholder for an empty value, ASCII-safe.
+func t51Dash() string {
+	if style.Glyphs().Focus == ">" {
+		return "-"
 	}
-	if n <= 1 {
-		return s[:n]
-	}
-	return s[:n-1] + "…"
+	return "—"
 }

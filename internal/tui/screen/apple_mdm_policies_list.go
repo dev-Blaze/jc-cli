@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -27,23 +28,21 @@ const customMDMTemplateFamilyPrefix = "custom_mdm_profile_"
 // in fetches + decodes the policy and either opens the edit form
 // (single-payload) or surfaces the multi-payload guard.
 type AppleMDMPoliciesListScreen struct {
-	all       []policyRow
-	filtered  []policyRow
-	cursor    int
-	filter    textinput.Model
-	filtering bool
-	width     int
-	height    int
+	session *session.Session
+	list    *component.PickList[policyRow]
+	all     []policyRow
+	width   int
+	height  int
 
 	loading bool
 	err     string
+	loadGen int64
 
-	spinner spinner.Model
-
-	// Drill-in stage shows a spinner while the GET + decode runs in
-	// a side goroutine. Errors surface inline; on success the
-	// authoring screen pushes via PushScreenMsg.
+	// Drill-in decodes the policy in a side goroutine. Errors surface
+	// inline; on success the edit screen pushes via PushScreenMsg. A
+	// generation drops the result when the operator cancelled or left.
 	drilling      bool
+	drillGen      int64
 	drillingError string
 }
 
@@ -61,6 +60,7 @@ type policyRow struct {
 type loadPoliciesMsg struct {
 	policies []policyRow
 	err      error
+	gen      int64
 }
 
 // decodePolicyMsg carries the result of GET+decode on a single
@@ -69,6 +69,7 @@ type loadPoliciesMsg struct {
 type decodePolicyMsg struct {
 	decoded apple_mdm.DecodedPolicy
 	err     error
+	gen     int64
 }
 
 // newV2ClientForMDMPolicies is overridable for tests. Mirrors the
@@ -79,29 +80,46 @@ var newV2ClientForMDMPolicies = api.NewV2Client
 // fires from Init so the visible delay is the first user-perceptible
 // hint that this is API-backed (vs the offline payloads catalog).
 func NewAppleMDMPoliciesListScreen() *AppleMDMPoliciesListScreen {
-	ti := textinput.New()
-	ti.Placeholder = "Type to filter by name or template..."
-	ti.CharLimit = 64
-
-	sp := spinner.New()
-	sp.Spinner = spinner.Dot
-	sp.Style = style.Spinner
-
-	return &AppleMDMPoliciesListScreen{
-		filter:  ti,
-		spinner: sp,
-		loading: true,
-	}
+	pl := component.NewPickList(component.PickListOptions[policyRow]{
+		ID:     func(p policyRow) string { return p.ID },
+		Search: func(p policyRow) string { return p.Name + " " + p.Template + " " + p.ID },
+		Row: func(p policyRow) json.RawMessage {
+			b, _ := json.Marshal(map[string]string{"name": safe(p.Name), "template": safe(p.Template), "id": safe(p.ID)})
+			return b
+		},
+		Specs: []component.Column{
+			{Key: "name", Title: "NAME", MinWidth: 12, Flex: 3},
+			{Key: "template", Title: "TEMPLATE", MinWidth: 12, Flex: 1},
+			{Key: "id", Title: "ID", MinWidth: 24},
+		},
+		Noun: "Custom MDM policies",
+	})
+	pl.Loading = true
+	return &AppleMDMPoliciesListScreen{list: pl, loading: true}
 }
 
-func (s *AppleMDMPoliciesListScreen) Title() string {
-	return "Apple MDM custom MDM policies"
-}
+// SetSession attaches the session before Init.
+func (s *AppleMDMPoliciesListScreen) SetSession(v *session.Session) { s.session = v }
 
-func (s *AppleMDMPoliciesListScreen) TextInputActive() bool { return s.filtering }
+// Title matches the Home label.
+func (s *AppleMDMPoliciesListScreen) Title() string { return "Apple MDM Custom Policies" }
 
-func (s *AppleMDMPoliciesListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+func (s *AppleMDMPoliciesListScreen) TextInputActive() bool { return s.list.Filtering() }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *AppleMDMPoliciesListScreen) HelpKeys() string { return hints(s.Bindings()) }
+
+// SafeToLeave: the only work in flight is a read, so leaving just drops it.
+func (s *AppleMDMPoliciesListScreen) SafeToLeave() bool { return true }
+
+func (s *AppleMDMPoliciesListScreen) Init() tea.Cmd { return s.reload() }
+
+// reload starts a fresh fetch and orphans any earlier one.
+func (s *AppleMDMPoliciesListScreen) reload() tea.Cmd {
+	s.loadGen++
+	s.loading, s.err = true, ""
+	s.list.Loading, s.list.Err = true, nil
+	return s.loadCmd()
 }
 
 // loadCmd issues GET /policies and filters by template-name prefix.
@@ -110,14 +128,15 @@ func (s *AppleMDMPoliciesListScreen) Init() tea.Cmd {
 // side. Custom MDM policy counts are typically dozens, not thousands —
 // this is cheap.
 func (s *AppleMDMPoliciesListScreen) loadCmd() tea.Cmd {
+	gen, v2 := s.loadGen, v2For(s.session, newV2ClientForMDMPolicies)
 	return func() tea.Msg {
-		client, err := newV2ClientForMDMPolicies()
+		client, err := v2()
 		if err != nil {
-			return loadPoliciesMsg{err: fmt.Errorf("building v2 client: %w", err)}
+			return loadPoliciesMsg{gen: gen, err: fmt.Errorf("building v2 client: %w", err)}
 		}
 		result, err := client.ListAll(context.Background(), "/policies", api.V2ListOptions{})
 		if err != nil {
-			return loadPoliciesMsg{err: err}
+			return loadPoliciesMsg{gen: gen, err: err}
 		}
 		rows := make([]policyRow, 0, len(result.Data))
 		for i, raw := range result.Data {
@@ -129,7 +148,7 @@ func (s *AppleMDMPoliciesListScreen) loadCmd() tea.Cmd {
 				} `json:"template"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
-				return loadPoliciesMsg{err: fmt.Errorf("policy %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
+				return loadPoliciesMsg{gen: gen, err: fmt.Errorf("policy %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
 			}
 			if !strings.HasPrefix(p.Template.Name, customMDMTemplateFamilyPrefix) {
 				continue
@@ -138,7 +157,7 @@ func (s *AppleMDMPoliciesListScreen) loadCmd() tea.Cmd {
 				ID: p.ID, Name: p.Name, Template: p.Template.Name,
 			})
 		}
-		return loadPoliciesMsg{policies: rows}
+		return loadPoliciesMsg{gen: gen, policies: rows}
 	}
 }
 
@@ -148,25 +167,28 @@ func (s *AppleMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.width, s.height = m.Width, m.Height
 		return s, nil
 
-	case spinner.TickMsg:
-		if s.loading || s.drilling {
-			var cmd tea.Cmd
-			s.spinner, cmd = s.spinner.Update(m)
-			return s, cmd
-		}
-		return s, nil
+	case tui.RefreshListMsg:
+		return s, s.reload()
 
 	case loadPoliciesMsg:
+		if m.gen != s.loadGen {
+			return s, nil
+		}
 		s.loading = false
+		s.list.Loading = false
 		if m.err != nil {
 			s.err = m.err.Error()
+			s.list.Err = fmt.Errorf("Error loading policies: %w", m.err)
 			return s, nil
 		}
 		s.all = m.policies
-		s.applyFilter()
+		s.list.SetItems(s.all)
 		return s, nil
 
 	case decodePolicyMsg:
+		if m.gen != s.drillGen || !s.drilling {
+			return s, nil
+		}
 		s.drilling = false
 		if m.err != nil {
 			s.drillingError = m.err.Error()
@@ -193,204 +215,97 @@ func (s *AppleMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
-		if s.filtering {
-			return s.updateFilterMode(m)
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
-		return s.updateBrowseMode(m)
+		if !s.loading && s.err == "" && !s.drilling {
+			return s, s.list.Update(m) // filter text
+		}
 	}
 	return s, nil
 }
 
-func (s *AppleMDMPoliciesListScreen) updateFilterMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		s.filtering = false
-		s.filter.Blur()
-		s.filter.SetValue("")
-		s.applyFilter()
-		return s, nil
-	case "enter":
-		s.filtering = false
-		s.filter.Blur()
-		return s.openSelected()
-	case "up", "ctrl+p":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "ctrl+n":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-		return s, nil
+// Bindings are the keys of the current state; footer, help and dispatch share them.
+func (s *AppleMDMPoliciesListScreen) Bindings() []binding.Binding {
+	back := adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, func() bool { return s.list.Filter() == "" })
+	switch {
+	case s.drilling:
+		return []binding.Binding{adv(groupNav, 90, "esc", "cancel", []string{"esc"}, func() tea.Cmd {
+			s.drilling = false
+			s.drillGen++
+			return nil
+		}, nil)}
+	case s.loading:
+		return []binding.Binding{back}
+	case s.err != "":
+		return []binding.Binding{adv(groupAct, 90, "r", "retry", []string{"r"}, s.reload, nil), back}
+	case s.list.Filtering():
+		return t51PickBindings(s.list, "", nil)
 	}
-	var cmd tea.Cmd
-	s.filter, cmd = s.filter.Update(msg)
-	s.applyFilter()
-	return s, cmd
+	selected := func() bool { _, ok := s.list.Selected(); return ok }
+	bs := t51PickBindings(s.list, "edit", s.openRow)
+	return append(bs,
+		adv(groupAct, 50, "r", "refresh", []string{"r"}, s.reload, nil),
+		adv(groupAct, 40, "y", "copy id", []string{"y"}, func() tea.Cmd {
+			if p, ok := s.list.Selected(); ok {
+				return copyCLI(p.ID)
+			}
+			return nil
+		}, selected),
+		back)
 }
 
-func (s *AppleMDMPoliciesListScreen) updateBrowseMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		return s.openSelected()
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "j", "down":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-	case "g":
-		s.cursor = 0
-	case "G":
-		s.cursor = len(s.filtered) - 1
-		if s.cursor < 0 {
-			s.cursor = 0
-		}
-	case "/":
-		s.filtering = true
-		return s, s.filter.Focus()
-	case "r":
-		s.loading = true
-		return s, tea.Batch(s.spinner.Tick, s.loadCmd())
-	}
-	return s, nil
-}
-
-func (s *AppleMDMPoliciesListScreen) openSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
-		return s, nil
-	}
+func (s *AppleMDMPoliciesListScreen) openRow(row policyRow) tea.Cmd {
 	// Ignore Enter while a decode is already in flight. Pre-fix
 	// (Bugbot PR #54 review) repeated Enter presses stacked multiple
 	// GET+decode goroutines, each of which would PushScreenMsg on
 	// success — the operator would end up with several stacked edit
 	// screens from one drill-in.
 	if s.drilling {
-		return s, nil
+		return nil
 	}
-	row := s.filtered[s.cursor]
 	s.drilling = true
 	s.drillingError = ""
-	return s, tea.Batch(s.spinner.Tick, s.decodeCmd(row.ID))
+	s.drillGen++
+	return s.decodeCmd(row.ID)
 }
 
 // decodeCmd does GET /policies/{id} and runs the decoder. Bundling
 // these as one command keeps the screen state simple — we get one
 // terminal message per drill-in.
 func (s *AppleMDMPoliciesListScreen) decodeCmd(id string) tea.Cmd {
+	gen, v2 := s.drillGen, v2For(s.session, newV2ClientForMDMPolicies)
 	return func() tea.Msg {
-		client, err := newV2ClientForMDMPolicies()
+		client, err := v2()
 		if err != nil {
-			return decodePolicyMsg{err: fmt.Errorf("building v2 client: %w", err)}
+			return decodePolicyMsg{gen: gen, err: fmt.Errorf("building v2 client: %w", err)}
 		}
 		raw, err := client.Get(context.Background(), "/policies/"+id)
 		if err != nil {
-			return decodePolicyMsg{err: err}
+			return decodePolicyMsg{gen: gen, err: err}
 		}
 		decoded, err := apple_mdm.DecodeCustomMDMPolicy(raw)
 		if err != nil {
-			return decodePolicyMsg{err: err}
+			return decodePolicyMsg{gen: gen, err: err}
 		}
-		return decodePolicyMsg{decoded: decoded}
-	}
-}
-
-func (s *AppleMDMPoliciesListScreen) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(s.filter.Value()))
-	if q == "" {
-		s.filtered = append([]policyRow(nil), s.all...)
-		s.clampCursor()
-		return
-	}
-	s.filtered = nil
-	for _, p := range s.all {
-		hay := strings.ToLower(p.Name + " " + p.Template + " " + p.ID)
-		if strings.Contains(hay, q) {
-			s.filtered = append(s.filtered, p)
-		}
-	}
-	s.clampCursor()
-}
-
-func (s *AppleMDMPoliciesListScreen) clampCursor() {
-	if s.cursor >= len(s.filtered) {
-		s.cursor = len(s.filtered) - 1
-	}
-	if s.cursor < 0 {
-		s.cursor = 0
+		return decodePolicyMsg{gen: gen, decoded: decoded}
 	}
 }
 
 func (s *AppleMDMPoliciesListScreen) View() string {
-	if s.loading {
-		return fmt.Sprintf("%s Loading policies…", s.spinner.View())
+	w, h := s.width, s.height
+	if w <= 0 || h <= 0 {
+		w, h = 80, 24
 	}
-	if s.err != "" {
-		return style.Error.Render("Error loading policies: " + s.err)
-	}
-
-	var b strings.Builder
-	if s.filtering {
-		b.WriteString(s.filter.View())
-	} else {
-		b.WriteString(style.Subtitle.Render(fmt.Sprintf(
-			"%d of %d Custom MDM policies · / filter · Enter edit · r reload · Esc back",
-			len(s.filtered), len(s.all))))
-	}
-	b.WriteString("\n\n")
-
 	if s.drilling {
-		fmt.Fprintf(&b, "%s Decoding policy…\n", s.spinner.View())
-		return b.String()
+		return component.Loading{Width: w, Height: h, Noun: "policy"}.View()
 	}
+	chrome := 0
+	var out []string
 	if s.drillingError != "" {
-		fmt.Fprintln(&b, style.Error.Render("Could not open policy: "+s.drillingError))
-		fmt.Fprintln(&b)
+		out = t51Wrapped(style.Error, "Could not open policy: "+safe(s.drillingError), w, 3)
+		chrome = len(out)
 	}
-
-	const nameW, templateW = 50, 28
-	b.WriteString(style.TableHeader.Render(fmt.Sprintf(
-		"  %-*s  %-*s  %s", nameW, "NAME", templateW, "TEMPLATE", "ID")))
-	b.WriteString("\n")
-
-	if len(s.filtered) == 0 {
-		b.WriteString(style.DimRow.Render("  (no Custom MDM policies)"))
-		return b.String()
-	}
-
-	visible := len(s.filtered)
-	if s.height > 0 {
-		maxRows := s.height - 7
-		if maxRows > 0 && maxRows < visible {
-			visible = maxRows
-		}
-	}
-	start := 0
-	if s.cursor >= visible {
-		start = s.cursor - visible + 1
-	}
-	end := start + visible
-	if end > len(s.filtered) {
-		end = len(s.filtered)
-	}
-
-	for i := start; i < end; i++ {
-		p := s.filtered[i]
-		row := fmt.Sprintf("%-*s  %-*s  %s",
-			nameW, truncateTUI(p.Name, nameW),
-			templateW, truncateTUI(p.Template, templateW),
-			p.ID)
-		if i == s.cursor {
-			b.WriteString(style.SelectedRow.Render("> " + row))
-		} else {
-			b.WriteString(style.NormalRow.Render("  " + row))
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
+	t51Sized(s.list, w, h, chrome)
+	return strings.Join(append(out, s.list.View()), "\n")
 }
