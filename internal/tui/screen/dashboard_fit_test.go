@@ -45,7 +45,7 @@ func TestDashboardHarnessFit(t *testing.T) {
 				view := d.View()
 				frame := uxAnalyze(view, size[0], size[1])
 				if frame.Lines > size[1] || frame.Widest > size[0] {
-					t.Logf("known UX-05 shell fit issue: %v (%d lines, widest %d)", frame.Flags(), frame.Lines, frame.Widest)
+					t.Errorf("fit: %v (%d lines, widest %d)\n%s", frame.Flags(), frame.Lines, frame.Widest, view)
 				}
 				if mode == "plain" || mode == "ascii" {
 					assertDashboardPlain(t, dashboard.View())

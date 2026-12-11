@@ -650,26 +650,26 @@ func TestDashboardScreen_PolicyCompliance(t *testing.T) {
 	d.Init()
 	d.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 
-	// Send policy list result.
-	gen := d.generations[wkPolicies]
+	// The policy list arrives: the first policies are sampled and their
+	// statuses requested.
 	_, cmd := d.Update(fetch.ListResultMsg{
-		ResourceKey: wkPolicies,
+		ResourceKey: "policies",
 		Data: []json.RawMessage{
 			json.RawMessage(`{"id":"pol1","name":"Policy 1"}`),
 			json.RawMessage(`{"id":"pol2","name":"Policy 2"}`),
 		},
 		TotalCount: 2,
-		Generation: gen,
+		Generation: d.generations["policies"],
 	})
-
 	if cmd == nil {
 		t.Fatal("policy list result should trigger status fetches")
 	}
+	if !d.loading[wkPolicies] {
+		t.Fatal("the sample is loading until every policy answered")
+	}
 
-	// Send policy status results.
-	for _, polID := range []string{"pol1", "pol2"} {
+	for i, polID := range []string{"pol1", "pol2"} {
 		key := wkPolicyStatus(polID)
-		statusGen := d.generations[key]
 		d.Update(fetch.ListResultMsg{
 			ResourceKey: key,
 			Data: []json.RawMessage{
@@ -677,23 +677,26 @@ func TestDashboardScreen_PolicyCompliance(t *testing.T) {
 				json.RawMessage(`{"status":"failed"}`),
 			},
 			TotalCount: 2,
-			Generation: statusGen,
+			Generation: d.generations[key],
 		})
+		if i == 0 && d.policyCompliance != nil {
+			t.Fatal("bars must not show a half-added sample")
+		}
 	}
 
-	if d.policyCompliance == nil {
+	pc := d.policyCompliance
+	if pc == nil {
 		t.Fatal("policyCompliance should be set")
 	}
-	if d.policyCompliance.Applied != 2 {
-		t.Errorf("Applied = %d, want 2", d.policyCompliance.Applied)
+	if pc.Applied != 2 || pc.Failed != 2 || pc.Sampled != 2 || pc.Reported != 2 || pc.N == nil || *pc.N != 2 {
+		t.Errorf("sample = %+v", pc)
 	}
-	if d.policyCompliance.Failed != 2 {
-		t.Errorf("Failed = %d, want 2", d.policyCompliance.Failed)
+	if d.loading[wkPolicies] {
+		t.Error("sample should be done")
 	}
-
 	view := d.View()
-	if !strings.Contains(view, "Policy Compliance") {
-		t.Error("view should contain 'Policy Compliance' chart")
+	if !strings.Contains(view, "Policy Compliance") || !strings.Contains(view, "first 2 of 2 policies") {
+		t.Errorf("view should label the sample:\n%s", view)
 	}
 }
 
@@ -911,8 +914,7 @@ func TestAggregate_UnreadableRecordIsAnError(t *testing.T) {
 	if _, err := aggregateDevices([]json.RawMessage{json.RawMessage(`{"os":5}`)}, time.Now()); err == nil {
 		t.Error("devices: want error")
 	}
-	d := &DashboardScreen{errors: map[string]string{}}
-	if err := d.aggregatePolicyStatus([]json.RawMessage{json.RawMessage(`{"status":{}}`)}); err == nil {
+	if _, err := countPolicyStatuses([]json.RawMessage{json.RawMessage(`{"status":{}}`)}, "p"); err == nil {
 		t.Error("policy status: want error")
 	}
 	// Absent fields stay a normal record.
