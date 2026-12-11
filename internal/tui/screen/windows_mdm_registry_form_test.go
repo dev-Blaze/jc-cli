@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
 func TestWindowsRegistryForm_SlotMathAndRowOps(t *testing.T) {
@@ -42,6 +44,7 @@ func TestWindowsRegistryForm_SlotMathAndRowOps(t *testing.T) {
 
 func TestWindowsRegistryForm_SubmitMapsErrorsPerRow(t *testing.T) {
 	s := NewWindowsMDMRegistryFormScreen()
+	s.SetSession(mdmTestSession())
 	s.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 
 	// Hive prefix + missing name/data — all aggregate errors land on
@@ -73,14 +76,17 @@ func TestWindowsRegistryForm_TypeCycles(t *testing.T) {
 	s := NewWindowsMDMRegistryFormScreen()
 	s.focusIdx = 3 // row 0, type slot
 	s.refocus()
-	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
-	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	t52Key(s, "right")
+	t52Key(s, "right")
 	if s.rows[0].typeIdx != 2 {
 		t.Errorf("type cycle wrong: %d", s.rows[0].typeIdx)
 	}
-	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
-	if s.rows[0].typeIdx != 1 {
-		t.Errorf("reverse cycle wrong: %d", s.rows[0].typeIdx)
+	// The cycle wraps: it always does something once it is advertised.
+	for i := 0; i < len(windows_mdm.RegistryRegTypes())-2; i++ {
+		t52Key(s, "right")
+	}
+	if s.rows[0].typeIdx != 0 {
+		t.Errorf("cycle should wrap to the first type: %d", s.rows[0].typeIdx)
 	}
 }
 
@@ -101,13 +107,7 @@ func TestWindowsRegistryForm_CreateFlow(t *testing.T) {
 		t.Fatalf("expected preview, stage=%d err=%q", s.stage, s.rows[0].err)
 	}
 
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if cmd == nil {
-		t.Fatalf("confirmation blocked: %s", s.writeError)
-	}
-	msg := cmd().(tea.BatchMsg)[1]()
-	model, _ := s.Update(msg)
-	s = model.(*WindowsMDMRegistryFormScreen)
+	t52Key(s, "y")
 
 	if !posted || s.stage != mdmFormStageSuccess || s.policyID != "pol-9999" {
 		t.Errorf("create flow wrong: posted=%v stage=%d id=%q err=%q",

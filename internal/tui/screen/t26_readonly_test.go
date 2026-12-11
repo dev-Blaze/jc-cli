@@ -109,7 +109,7 @@ func TestT26ReadOnlyWindowsMDMForm(t *testing.T) {
 	s := NewWindowsMDMOMAURIFormScreen(draftWith(testCSPSettings()[0]))
 	d := t26Mount(e, s, 100, 30, t26Session("read_only"))
 
-	if v := d.View(); strings.Contains(v, "Ctrl-S") {
+	if v := d.View(); strings.Contains(v, "ctrl+s") {
 		t.Fatalf("read_only form advertises submit:\n%s", v)
 	}
 	d.Key("ctrl+s")
@@ -128,7 +128,7 @@ func TestT26ReadOnlyWindowsMDMForm(t *testing.T) {
 	e2 := newUXEnv(t)
 	s2 := NewWindowsMDMOMAURIFormScreen(draftWith(testCSPSettings()[0]))
 	d2 := t26Mount(e2, s2, 100, 30, t26Session(""))
-	if !strings.Contains(d2.View(), "Ctrl-S submit") {
+	if !strings.Contains(d2.View(), "ctrl+s:submit") {
 		t.Fatal("writable session lost the submit hint")
 	}
 	d2.Key("ctrl+s")

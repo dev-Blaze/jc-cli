@@ -1,0 +1,17 @@
+{
+  "snapshot": "synthetic-t52",
+  "note": "Synthetic fixture: invented nodes and prose, not Microsoft's catalog.",
+  "settings": [
+    {"area": "Camera", "name": "AllowCamera", "uri": "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", "scope": "device", "format": "int", "description": "Synthetic: turns the camera on or off.", "default_value": "1", "allowed_values": {"type": "ENUM", "enum": [{"value": "0", "description": "Not allowed."}, {"value": "1", "description": "Allowed."}]}},
+    {"area": "DeviceLock", "name": "MaxFailedAttempts", "uri": "./Device/Vendor/MSFT/Policy/Config/DeviceLock/MaxFailedAttempts", "scope": "device", "format": "int", "description": "Synthetic: number of failures before a wipe.", "default_value": "0", "allowed_values": {"type": "Range", "value": "[0-999]"}},
+    {"area": "Synthetic", "name": "WidgetFlag", "uri": "./Device/Vendor/MSFT/Policy/Config/Synthetic/WidgetFlag", "scope": "device", "format": "bool", "description": "Synthetic: a boolean node.", "default_value": "false"},
+    {"area": "Synthetic", "name": "LegacyAdmx", "uri": "./Device/Vendor/MSFT/Policy/Config/ADMX_Synthetic/LegacyAdmx", "scope": "device", "format": "chr", "description": "Synthetic: an ADMX-backed node.", "admx_backed": true, "allowed_values": {"type": "ADMX"}},
+    {"area": "Synthetic", "name": "UserOnly", "uri": "./User/Vendor/MSFT/Policy/Config/Synthetic/UserOnly", "scope": "user", "format": "chr", "description": "Synthetic: a user-scoped node."},
+    {"area": "SyntheticVpn", "name": "ProfileEnabled", "uri": "./Device/Vendor/MSFT/SyntheticVpn/Profiles/{instance}/Enabled", "scope": "device", "format": "bool", "kind": "csp", "requires_instance": true, "description": "Synthetic: needs an instance name."},
+    {"area": "SyntheticDisk", "name": "RecoveryKeyEscrow", "uri": "./Device/Vendor/MSFT/SyntheticDisk/RecoveryKeyEscrow", "scope": "device", "format": "chr", "kind": "csp", "description": "Synthetic: where the recovery key is escrowed."},
+    {"area": "SyntheticWifi", "name": "ProfileXml", "uri": "./Device/Vendor/MSFT/SyntheticWifi/Profile/PreSharedPassphrase", "scope": "device", "format": "chr", "kind": "csp", "description": "Synthetic: the pre-shared passphrase."},
+    {"area": "Synthetic", "name": "OpaqueBlob", "uri": "./Device/Vendor/MSFT/Policy/Config/Synthetic/OpaqueBlob", "scope": "device", "format": "b64", "description": "Synthetic: an opaque blob."},
+    {"area": "Synthetic", "name": "DescribedSecret", "uri": "./Device/Vendor/MSFT/Policy/Config/Synthetic/Opaque7", "scope": "device", "format": "chr", "description": "Synthetic: holds the account password for the service.", "default_value": "planted-default-secret"},
+    {"area": "SyntheticLongArea", "name": "AReallyLongSettingNameThatKeepsGoing", "uri": "./Device/Vendor/MSFT/SyntheticLongArea/Level1Container/Level2Container/Level3Container/Level4Container/Level5Container/AReallyLongSettingNameThatKeepsGoing", "scope": "device", "format": "int", "description": "Synthetic: a very deep node whose URI is far wider than any terminal.", "default_value": "3"}
+  ]
+}

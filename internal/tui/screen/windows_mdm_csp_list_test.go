@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
@@ -79,16 +77,16 @@ func TestWindowsCSPList_LoadsAsync(t *testing.T) {
 	if s.loading {
 		t.Error("loading should clear after loadCatalogMsg")
 	}
-	if len(s.all) != 4 || len(s.filtered) != 4 {
-		t.Errorf("expected 4 settings, got all=%d filtered=%d", len(s.all), len(s.filtered))
+	if len(s.all) != 4 || len(s.visible()) != 4 {
+		t.Errorf("expected 4 settings, got all=%d visible=%d", len(s.all), len(s.visible()))
 	}
 	if s.snapshot != "TestSnapshot" {
 		t.Errorf("snapshot = %q", s.snapshot)
 	}
 	view := s.View()
-	for _, want := range []string{"Camera/AllowCamera", "ADMX_Sample/LegacyThing", "yes"} {
+	for _, want := range []string{"Camera/AllowCamera", "ADMX_Sample/LegacyThing", "ADMX"} {
 		if !strings.Contains(view, want) {
-			t.Errorf("view missing %q", want)
+			t.Errorf("view missing %q:\n%s", want, view)
 		}
 	}
 }
@@ -107,73 +105,54 @@ func TestWindowsCSPList_LoadErrorRendersRetryHint(t *testing.T) {
 func TestWindowsCSPList_FilterNarrowsAndResets(t *testing.T) {
 	s := loadedCSPList(t)
 
-	s.filter.SetValue("camera")
-	s.applyFilter()
-	if len(s.filtered) != 1 || s.filtered[0].Name != "AllowCamera" {
-		t.Errorf("filter wrong: %+v", s.filtered)
+	t52Key(s, "/")
+	t52Type(s, "camera")
+	if v := s.visible(); len(v) != 1 || v[0].Name != "AllowCamera" {
+		t.Errorf("filter wrong: %+v", v)
 	}
-
 	// Description text matches too.
-	s.filter.SetValue("authentication failures")
-	s.applyFilter()
-	if len(s.filtered) != 1 || s.filtered[0].Area != "DeviceLock" {
-		t.Errorf("description filter wrong: %+v", s.filtered)
+	t52Key(s, "esc") // clears the text, stays in the prompt
+	t52Type(s, "authentication failures")
+	if v := s.visible(); len(v) != 1 || v[0].Area != "DeviceLock" {
+		t.Errorf("description filter wrong: %+v", v)
 	}
-
-	// Reset must produce a FRESH slice, not an alias of s.all — same
-	// regression guard as the Apple list.
-	s.filter.SetValue("")
-	s.applyFilter()
-	if len(s.filtered) != 4 {
-		t.Fatalf("reset filter wrong: %d", len(s.filtered))
-	}
-	s.filtered[0] = windows_mdm.Setting{Name: "mutated"}
-	if s.all[0].Name == "mutated" {
-		t.Error("filtered slice aliases all — mutation leaked")
+	t52Key(s, "esc")
+	t52Key(s, "esc")
+	if len(s.visible()) != 4 || s.list.Filtering() {
+		t.Fatalf("reset filter wrong: %d filtering=%v", len(s.visible()), s.list.Filtering())
 	}
 }
 
 func TestWindowsCSPList_NoFilterModeOnErrorScreen(t *testing.T) {
-	// The error view renders instead of the list; `/` must not start
-	// typing into a hidden filter box (CodeRabbit PR #67 review).
+	// The error view renders instead of the list; `/` must not start typing
+	// into a hidden filter box.
 	stubCatalogLoader(t, nil, errors.New("boom"))
 	s := NewWindowsMDMCSPListScreen()
 	model, _ := s.Update(s.loadCmd()())
 	s = model.(*WindowsMDMCSPListScreen)
-	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
-	if s.filtering {
+	t52Key(s, "/")
+	if s.list.Filtering() || s.TextInputActive() {
 		t.Error("filter mode must not activate while the error view is shown")
-	}
-}
-
-func TestWindowsCSPList_CursorClamps(t *testing.T) {
-	s := loadedCSPList(t)
-	s.cursor = 3
-	s.filter.SetValue("camera")
-	s.applyFilter()
-	if s.cursor != 0 {
-		t.Errorf("cursor should clamp to the narrowed list, got %d", s.cursor)
 	}
 }
 
 func TestWindowsCSPList_EnterPushesDetail(t *testing.T) {
 	s := loadedCSPList(t)
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd == nil {
-		t.Fatal("enter should produce a push cmd")
+	msgs := t52Key(s, "enter")
+	if _, ok := t52Push(msgs).(*WindowsMDMCSPShowScreen); !ok {
+		t.Fatalf("enter should push the show screen, got %T", t52Push(msgs))
 	}
 }
 
 func TestWindowsCSPList_EmptyDraftFlashesOnAuthor(t *testing.T) {
 	s := loadedCSPList(t)
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if cmd == nil {
-		t.Fatal("c on empty draft should flash a hint")
+	s.SetSession(mdmTestSession())
+	if f := t52Flash(t52Key(s, "c")); !strings.Contains(f, "Draft is empty") {
+		t.Fatalf("c on empty draft should flash a hint, got %q", f)
 	}
 	// With a drafted setting it pushes the form instead.
 	s.draft.add(testCSPSettings()[0])
-	_, cmd = s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if cmd == nil {
+	if _, ok := t52Push(t52Key(s, "c")).(*WindowsMDMOMAURIFormScreen); !ok {
 		t.Fatal("c with a draft should push the form")
 	}
 }

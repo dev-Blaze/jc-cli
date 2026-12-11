@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -102,19 +103,21 @@ func TestWindowsPoliciesList_FiltersToWindowsTemplates(t *testing.T) {
 
 func TestWindowsPoliciesList_DrillInOMAURI(t *testing.T) {
 	s := loadedWindowsPoliciesList(t)
-	s.cursor = 0 // pol-oma
 
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter should ask for the row")
+	}
+	_, cmd = s.Update(execCmd(cmd, time.Second)) // the pick-list event
 	if !s.drilling || cmd == nil {
 		t.Fatal("enter should start the drill-in")
 	}
-	// Double-Enter guard (Apple Bugbot #54 pattern).
-	_, dup := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if dup != nil {
+	// Double-Enter guard: while decoding, the list has no enter binding.
+	if _, dup := s.Update(tea.KeyMsg{Type: tea.KeyEnter}); dup != nil {
 		t.Error("second Enter during drill-in must be ignored")
 	}
 
-	msg := s.decodeCmd("pol-oma")()
+	msg := s.decodeCmd("pol-oma", s.gen)()
 	model, pushCmd := s.Update(msg)
 	s = model.(*WindowsMDMPoliciesListScreen)
 	if s.drillingError != "" || pushCmd == nil {
@@ -124,7 +127,7 @@ func TestWindowsPoliciesList_DrillInOMAURI(t *testing.T) {
 
 func TestWindowsPoliciesList_DrillInRegistry(t *testing.T) {
 	s := loadedWindowsPoliciesList(t)
-	msg := s.decodeCmd("pol-reg")()
+	msg := s.decodeCmd("pol-reg", 0)()
 	m, ok := msg.(decodeWindowsPolicyMsg)
 	if !ok || m.err != nil {
 		t.Fatalf("decode msg wrong: %+v", msg)

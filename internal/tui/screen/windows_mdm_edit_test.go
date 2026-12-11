@@ -149,13 +149,7 @@ func TestOMAURIFormEdit_SubmitPUTs(t *testing.T) {
 		t.Fatalf("submit failed: %q %q", s.rows[0].err, s.rows[1].err)
 	}
 
-	// The confirm key authorizes and returns the one create command.
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if s.stage != mdmFormStageCreating || cmd == nil {
-		t.Fatalf("confirm should start the update, stage=%d err=%q", s.stage, s.writeError)
-	}
-	model, _ := s.Update(cmd().(tea.BatchMsg)[1]())
-	s = model.(*WindowsMDMOMAURIFormScreen)
+	t52Key(s, "y")
 
 	if s.stage != mdmFormStageSuccess {
 		t.Fatalf("update failed: %s", s.createErr)
@@ -205,15 +199,15 @@ func TestRegistryFormEdit_PrepopulatesAndPUTs(t *testing.T) {
 
 	s.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	s.submit()
+	if s.stage != mdmFormStageEdit {
+		t.Fatal("an unchanged edit has nothing to save: no plan")
+	}
+	s.rows[0].data.SetValue("%SystemRoot%\\x")
+	s.submit()
 	if s.stage != mdmFormStagePreview {
 		t.Fatalf("submit failed: %q", s.rows[0].err)
 	}
-	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
-	if s.stage != mdmFormStageCreating || cmd == nil {
-		t.Fatalf("confirm should start the update, stage=%d err=%q", s.stage, s.writeError)
-	}
-	model, _ := s.Update(cmd().(tea.BatchMsg)[1]())
-	s = model.(*WindowsMDMRegistryFormScreen)
+	t52Key(s, "y")
 	if s.stage != mdmFormStageSuccess {
 		t.Fatalf("update failed: %s", s.createErr)
 	}

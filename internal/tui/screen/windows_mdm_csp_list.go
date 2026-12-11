@@ -2,86 +2,95 @@ package screen
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/windows_mdm"
 )
 
-// WindowsMDMCSPListScreen browses Microsoft's Policy CSP settings
-// catalog (KLA-462) — the TUI face of `jc windows-mdm csp list`.
-// Unlike the Apple payloads list (offline, vendored catalog), the
-// Windows catalog is fetch-on-demand: the first open may download the
-// pinned DDF snapshot from Microsoft, so loading runs async behind a
-// spinner (mirroring the policies-list pattern, not the synchronous
-// Apple payloads list).
+// WindowsMDMCSPListScreen browses Microsoft's Policy CSP settings catalog
+// (KLA-462), the TUI face of `jc windows-mdm csp list`. The catalog is
+// fetch-on-demand and never bundled: the first open may download the pinned DDF
+// snapshot, so loading runs async, and a failed fetch offers a retry.
 //
-// Enter opens the setting detail; from there `a` adds the setting to
-// the shared policy draft. `c` opens the draft as an OMA-URI policy
-// form once at least one setting is added.
+// Enter opens the setting; a adds it to the shared policy draft and c opens the
+// draft as an OMA-URI policy form. Both draft keys are hidden when the session
+// cannot write, since a draft that can never be saved is not offered.
 type WindowsMDMCSPListScreen struct {
-	all      []windows_mdm.Setting
-	filtered []windows_mdm.Setting
-	cursor   int
+	list *component.PickList[windows_mdm.Setting]
+	all  []windows_mdm.Setting
 
-	filter    textinput.Model
-	filtering bool
-
-	width  int
-	height int
+	width, height int
 
 	loading  bool
-	err      string
+	err      string // message; loadErr is the typed cause
+	loadErr  error
 	snapshot string
 	spinner  spinner.Model
+	frame    int
+	session  *session.Session
 
-	// draft accumulates the settings the operator picked across
-	// detail screens. Shared by pointer with the detail + form
-	// screens — bubbletea screens here are pointer-receiver models,
-	// so mutation through the shared pointer is the established
-	// cross-screen state channel (same process, single goroutine for
-	// Update calls).
+	// draft accumulates the settings picked across screens. It is shared by
+	// pointer with the show and form screens, so going back from the editor or
+	// the picker lands on the same draft.
 	draft *windowsMDMDraft
 }
 
-// windowsMDMDraft is the cross-screen policy draft: the settings the
-// operator picked while browsing. Kept deliberately tiny.
+// windowsMDMDraft is the cross-screen policy draft: the settings picked while
+// browsing plus what the form has typed so far, so leaving the editor and
+// returning keeps both.
 type windowsMDMDraft struct {
 	settings []windows_mdm.Setting
+	name     string            // policy name typed in the form
+	values   map[string]string // typed value by URI
 }
 
 // add appends a setting unless it's already drafted (by URI).
 func (d *windowsMDMDraft) add(s windows_mdm.Setting) bool {
-	for _, existing := range d.settings {
-		if existing.URI == s.URI {
-			return false
-		}
+	if d.has(s.URI) {
+		return false
 	}
 	d.settings = append(d.settings, s)
 	return true
 }
 
-// loadCatalogMsg carries the parsed catalog (or the fetch/parse error)
-// back from the async loader.
+func (d *windowsMDMDraft) has(uri string) bool {
+	for _, existing := range d.settings {
+		if existing.URI == uri {
+			return true
+		}
+	}
+	return false
+}
+
+// clear drops everything: the draft shipped.
+func (d *windowsMDMDraft) clear() { d.settings, d.name, d.values = nil, "", nil }
+
+// loadCatalogMsg carries the parsed catalog (or the fetch/parse error) back
+// from the async loader.
 type loadCatalogMsg struct {
 	settings []windows_mdm.Setting
 	snapshot string
 	err      error
 }
 
-// windowsCSPCatalogLoader is overridable for tests — the default
-// fetches/loads the real Microsoft snapshot via DefaultCatalog. The
-// context is bounded: an unresponsive endpoint must surface as the
-// error/retry state, not hang the fetch goroutine forever after the
-// operator Esc'd away (CodeRabbit PR #67 review). Three minutes is
-// generous for a ~700KB download + parse even on a slow link.
+// windowsCSPCatalogLoader is overridable for tests: the default fetches/loads
+// the real Microsoft snapshot via DefaultCatalog. The context is bounded so an
+// unresponsive endpoint surfaces as the error/retry state instead of hanging
+// the fetch goroutine after the operator left.
 var windowsCSPCatalogLoader = func() ([]windows_mdm.Setting, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -92,41 +101,81 @@ var windowsCSPCatalogLoader = func() ([]windows_mdm.Setting, string, error) {
 	return cat.Filter(windows_mdm.FilterOpts{}), cat.Snapshot, nil
 }
 
-// NewWindowsMDMCSPListScreen builds the browse screen. The catalog
-// load fires from Init.
-func NewWindowsMDMCSPListScreen() *WindowsMDMCSPListScreen {
-	ti := textinput.New()
-	ti.Placeholder = "Type to filter by area, name, URI, or description..."
-	ti.CharLimit = 64
+// windowsWriteOK is true when this session could authorize the verb, using the
+// same check execution uses. Keys that lead only to a write are hidden when it
+// is false.
+func windowsWriteOK(s *session.Session, argv ...string) bool {
+	return s.Writable() && s.Check(session.NewAction(argv, []string{"preview"}, []byte("{}"))) == nil
+}
 
+var (
+	omaCreateArgv = []string{"jc", "windows-mdm", "oma-uri", "create-policy"}
+	regCreateArgv = []string{"jc", "windows-mdm", "registry", "create-policy"}
+	policyUpdArgv = []string{"jc", "policies", "update"}
+)
+
+// NewWindowsMDMCSPListScreen builds the browse screen. The load fires from Init.
+func NewWindowsMDMCSPListScreen() *WindowsMDMCSPListScreen {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
-
-	return &WindowsMDMCSPListScreen{
-		filter:  ti,
-		spinner: sp,
-		loading: true,
-		draft:   &windowsMDMDraft{},
-	}
+	s := &WindowsMDMCSPListScreen{spinner: sp, loading: true, draft: &windowsMDMDraft{}}
+	s.list = component.NewPickList(component.PickListOptions[windows_mdm.Setting]{
+		ID:     func(x windows_mdm.Setting) string { return x.URI },
+		Search: func(x windows_mdm.Setting) string { return x.Area + "/" + x.Name + " " + x.URI + " " + x.Description },
+		Row:    s.row,
+		Specs: []component.Column{
+			{Key: "setting", Title: "SETTING", MinWidth: 20, Flex: 1},
+			{Key: "format", Title: "FORMAT", MinWidth: 6},
+			{Key: "scope", Title: "SCOPE", MinWidth: 6},
+		},
+		Noun: "settings",
+	})
+	return s
 }
 
-func (s *WindowsMDMCSPListScreen) Title() string { return "Windows MDM — Policy CSP catalog" }
+func (s *WindowsMDMCSPListScreen) SetSession(v *session.Session) { s.session = v }
 
-func (s *WindowsMDMCSPListScreen) TextInputActive() bool { return s.filtering }
+// row renders one catalog row. Every catalog string is untrusted text.
+func (s *WindowsMDMCSPListScreen) row(x windows_mdm.Setting) json.RawMessage {
+	mark := "  "
+	if s.draft.has(x.URI) {
+		mark = style.Glyphs().Selected + " "
+	}
+	format := x.Format
+	if x.ADMXBacked {
+		format += " ADMX"
+	}
+	b, _ := json.Marshal(map[string]string{"setting": mark + safe(x.Area+"/"+x.Name), "format": safe(format), "scope": safe(x.Scope)})
+	return b
+}
+
+func (s *WindowsMDMCSPListScreen) Title() string { return "Windows MDM Policies (CSP)" }
+
+func (s *WindowsMDMCSPListScreen) TextInputActive() bool { return s.list.Filtering() }
+
+// Dirty is true while an unsaved draft exists: leaving would drop it.
+func (s *WindowsMDMCSPListScreen) Dirty() bool { return len(s.draft.settings) > 0 }
+
+// SafeToLeave: the only thing in flight is a read.
+func (s *WindowsMDMCSPListScreen) SafeToLeave() bool { return true }
+func (s *WindowsMDMCSPListScreen) Busy() bool        { return s.loading }
 
 func (s *WindowsMDMCSPListScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
-// loadCmd runs the (possibly downloading) catalog load off the UI
-// goroutine. First run on a fresh machine downloads ~700KB from
-// Microsoft's pinned URL; subsequent runs are pure local reads.
+// loadCmd runs the (possibly downloading) catalog load off the UI goroutine.
 func (s *WindowsMDMCSPListScreen) loadCmd() tea.Cmd {
 	return func() tea.Msg {
 		settings, snapshot, err := windowsCSPCatalogLoader()
 		return loadCatalogMsg{settings: settings, snapshot: snapshot, err: err}
 	}
+}
+
+func (s *WindowsMDMCSPListScreen) reload() tea.Cmd {
+	s.loading, s.err, s.loadErr = true, "", nil
+	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
 func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -139,6 +188,7 @@ func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s.loading {
 			var cmd tea.Cmd
 			s.spinner, cmd = s.spinner.Update(m)
+			s.frame++
 			return s, cmd
 		}
 		return s, nil
@@ -146,225 +196,179 @@ func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case loadCatalogMsg:
 		s.loading = false
 		if m.err != nil {
-			s.err = m.err.Error()
+			s.loadErr, s.err = m.err, m.err.Error()
 			return s, nil
 		}
-		s.all = m.settings
-		s.snapshot = m.snapshot
-		s.applyFilter()
+		s.err, s.loadErr = "", nil
+		s.all, s.snapshot = m.settings, m.snapshot
+		s.list.SetItems(s.all)
+		return s, nil
+
+	case component.PickListEvent[windows_mdm.Setting]:
+		if m.Kind == component.PickListEnter {
+			return s, s.open(m.Item)
+		}
 		return s, nil
 
 	case tea.KeyMsg:
-		if s.loading {
-			// Only Esc works while the snapshot fetch runs.
-			if m.String() == "esc" {
-				return s, func() tea.Msg { return tui.PopScreenMsg{} }
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
+		}
+		if !s.loading && s.err == "" {
+			return s, s.list.Update(m)
+		}
+	}
+	return s, nil
+}
+
+func (s *WindowsMDMCSPListScreen) writeOK() bool { return windowsWriteOK(s.session, omaCreateArgv...) }
+
+func (s *WindowsMDMCSPListScreen) selected() (windows_mdm.Setting, bool) {
+	if s.loading || s.err != "" {
+		return windows_mdm.Setting{}, false
+	}
+	return s.list.Selected()
+}
+
+// Bindings are the keys of the current state only.
+func (s *WindowsMDMCSPListScreen) Bindings() []binding.Binding {
+	back := adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil)
+	retry := adv(groupAct, 90, "r", "retry", []string{"r"}, s.reload, nil)
+	switch {
+	case s.loading:
+		return []binding.Binding{back}
+	case s.err != "":
+		return []binding.Binding{retry, back}
+	}
+	vis, idx := s.visible(), -1
+	if sel, ok := s.list.Selected(); ok {
+		for i, x := range vis {
+			if x.URI == sel.URI {
+				idx = i
+				break
 			}
-			return s, nil
 		}
-		if s.filtering {
-			return s.updateFilterMode(m)
-		}
-		return s.updateBrowseMode(m)
 	}
-	return s, nil
+	out := windowsListBindings(s.list.Bindings(), idx, len(vis), "open")
+	if s.list.Filtering() {
+		return out
+	}
+	_, have := s.selected()
+	out = append(out,
+		adv(groupAct, 85, "a", "draft", []string{"a"}, s.toggleDraft, func() bool { return have && s.writeOK() }),
+		adv(groupAct, 80, "c", "author", []string{"c"}, s.openDraft, func() bool { return len(s.draft.settings) > 0 && s.writeOK() }),
+		hid(teach("Draft is empty: press a on a setting to add it"), func() bool { return len(s.draft.settings) == 0 && s.writeOK() }, "c"),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.session, "") }, func() bool { return !s.writeOK() }, "a", "c"),
+		retry)
+	if s.list.Filter() == "" {
+		out = append(out, back)
+	}
+	return out
 }
 
-func (s *WindowsMDMCSPListScreen) updateFilterMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		s.filtering = false
-		s.filter.Blur()
-		s.filter.SetValue("")
-		s.applyFilter()
-		return s, nil
-	case "enter":
-		s.filtering = false
-		s.filter.Blur()
-		return s.openSelected()
-	case "up", "ctrl+p":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "ctrl+n":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-		return s, nil
-	}
-	var cmd tea.Cmd
-	s.filter, cmd = s.filter.Update(msg)
-	s.applyFilter()
-	return s, cmd
-}
-
-func (s *WindowsMDMCSPListScreen) updateBrowseMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
-		return s.openSelected()
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "j", "down":
-		if s.cursor < len(s.filtered)-1 {
-			s.cursor++
-		}
-	case "k", "up":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-	case "g":
-		s.cursor = 0
-	case "G":
-		s.cursor = len(s.filtered) - 1
-		if s.cursor < 0 {
-			s.cursor = 0
-		}
-	case "/":
-		// The error view renders instead of the list; entering filter
-		// mode there would type into a hidden input (CodeRabbit PR #67
-		// review).
-		if s.err != "" {
-			return s, nil
-		}
-		s.filtering = true
-		return s, s.filter.Focus()
-	case "c":
-		return s.openDraft()
-	case "r":
-		s.loading = true
-		s.err = ""
-		return s, tea.Batch(s.spinner.Tick, s.loadCmd())
-	}
-	return s, nil
-}
-
-func (s *WindowsMDMCSPListScreen) openSelected() (tea.Model, tea.Cmd) {
-	if s.cursor < 0 || s.cursor >= len(s.filtered) {
-		return s, nil
-	}
-	setting := s.filtered[s.cursor]
+func (s *WindowsMDMCSPListScreen) open(setting windows_mdm.Setting) tea.Cmd {
 	draft := s.draft
-	return s, func() tea.Msg {
-		return tui.PushScreenMsg{Screen: NewWindowsMDMCSPShowScreen(setting, draft)}
-	}
+	return func() tea.Msg { return tui.PushScreenMsg{Screen: NewWindowsMDMCSPShowScreen(setting, draft)} }
 }
 
-// openDraft pushes the OMA-URI policy form over the current draft.
-// With an empty draft it flashes a hint instead — an empty form has
-// nothing to author.
-func (s *WindowsMDMCSPListScreen) openDraft() (tea.Model, tea.Cmd) {
-	if len(s.draft.settings) == 0 {
-		return s, func() tea.Msg {
-			return tui.FlashMsg{Text: "Draft is empty — open a setting and press a to add it"}
-		}
+// toggleDraft adds the focused setting, or removes it when already drafted.
+func (s *WindowsMDMCSPListScreen) toggleDraft() tea.Cmd {
+	x, ok := s.selected()
+	if !ok {
+		return nil
 	}
+	if s.draft.has(x.URI) {
+		for i, d := range s.draft.settings {
+			if d.URI == x.URI {
+				s.draft.settings = append(s.draft.settings[:i], s.draft.settings[i+1:]...)
+				break
+			}
+		}
+		delete(s.draft.values, x.URI)
+		s.list.SetItems(s.all)
+		return flashCmd("Removed from draft", component.Info)
+	}
+	if note, refused := draftRefusal(x); refused {
+		return flashCmd(note, component.Warn)
+	}
+	s.draft.add(x)
+	s.list.SetItems(s.all)
+	return flashCmd(fmt.Sprintf("Added: draft has %d setting(s)", len(s.draft.settings)), component.Info)
+}
+
+// openDraft pushes the OMA-URI form over the draft; the draft itself is shared,
+// so coming back from the form shows the same one.
+func (s *WindowsMDMCSPListScreen) openDraft() tea.Cmd {
 	draft := s.draft
-	return s, func() tea.Msg {
-		return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreen(draft)}
+	if len(draft.settings) == 0 {
+		return teach("Draft is empty: press a on a setting to add it")()
 	}
+	return func() tea.Msg { return tui.PushScreenMsg{Screen: NewWindowsMDMOMAURIFormScreen(draft)} }
 }
 
-func (s *WindowsMDMCSPListScreen) applyFilter() {
-	q := strings.ToLower(strings.TrimSpace(s.filter.Value()))
-	if q == "" {
-		// Fresh slice, never an alias of s.all — same regression guard
-		// as the Apple list.
-		s.filtered = append([]windows_mdm.Setting(nil), s.all...)
-		s.clampCursor()
-		return
+// draftRefusal enforces the v1 authoring boundary: ADMX-backed values are XML
+// blobs and an {instance} URI cannot be substituted in the form.
+func draftRefusal(x windows_mdm.Setting) (string, bool) {
+	switch {
+	case x.ADMXBacked:
+		return "ADMX-backed settings are browse-only here: their values are ADMX-style XML. Use `jc windows-mdm oma-uri create-policy` with an xml value.", true
+	case x.RequiresInstance:
+		return "This URI contains {instance}, which the form cannot substitute. Use `jc windows-mdm csp template`, edit the uri, then `oma-uri create-policy --settings-file`.", true
 	}
-	s.filtered = nil
-	for _, item := range s.all {
-		hay := strings.ToLower(item.Area + "/" + item.Name + " " + item.URI + " " + item.Description)
-		if strings.Contains(hay, q) {
-			s.filtered = append(s.filtered, item)
-		}
-	}
-	s.clampCursor()
-}
-
-func (s *WindowsMDMCSPListScreen) clampCursor() {
-	if s.cursor >= len(s.filtered) {
-		s.cursor = len(s.filtered) - 1
-	}
-	if s.cursor < 0 {
-		s.cursor = 0
-	}
+	return "", false
 }
 
 func (s *WindowsMDMCSPListScreen) View() string {
-	if s.loading {
-		return fmt.Sprintf("%s Loading Policy CSP catalog… (first run downloads Microsoft's %s snapshot, ~700KB)",
-			s.spinner.View(), windows_mdm.SnapshotName)
+	w, h := s.width, s.height
+	if w <= 0 || h <= 0 {
+		w, h = 80, 24
 	}
-	if s.err != "" {
-		return style.Error.Render("Error loading catalog: "+s.err) + "\n\n" +
-			style.Subtitle.Render("r retry · Esc back")
+	switch {
+	case s.loading:
+		return component.Loading{Width: w, Height: h, Noun: "Policy CSP catalog", Frame: s.frame, Plain: style.Plain(),
+			Actions: []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))}}.View()
+	case s.err != "":
+		panel := component.ErrorPanel{Width: w, Height: max(h-1, 1), Err: s.loadErr, Actions: []key.Binding{
+			key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "retry")),
+			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back"))}}
+		return style.Error.Render("Error loading catalog") + "\n" + panel.View()
 	}
+	head := fmt.Sprintf("%d of %d settings (%s)", len(s.visible()), len(s.all), safe(s.snapshot))
+	if n := len(s.draft.settings); n > 0 {
+		head += fmt.Sprintf(" · draft: %d", n)
+	}
+	out := []string{style.Subtitle.Render(ansi.Truncate(head, w, "…"))}
+	foot := ""
+	if x, ok := s.list.Selected(); ok {
+		foot = style.DimRow.Render(tailCut(safe(x.URI), w))
+	}
+	s.list.Width, s.list.Height = w, max(h-len(out)-1, 1)
+	out = append(out, s.list.View())
+	if foot != "" && h > 3 {
+		out = append(out, foot)
+	}
+	return strings.Join(out, "\n")
+}
 
-	var b strings.Builder
-	if s.filtering {
-		b.WriteString(s.filter.View())
-	} else {
-		draftNote := ""
-		if n := len(s.draft.settings); n > 0 {
-			draftNote = fmt.Sprintf(" · draft: %d (c to author)", n)
+// visible counts rows that match the filter, for the header.
+func (s *WindowsMDMCSPListScreen) visible() []windows_mdm.Setting {
+	q := strings.ToLower(s.list.Filter())
+	if q == "" {
+		return s.all
+	}
+	var out []windows_mdm.Setting
+	for _, x := range s.all {
+		if strings.Contains(strings.ToLower(x.Area+"/"+x.Name+" "+x.URI+" "+x.Description), q) {
+			out = append(out, x)
 		}
-		b.WriteString(style.Subtitle.Render(fmt.Sprintf(
-			"%d of %d settings (%s)%s · / filter · Enter detail · Esc back",
-			len(s.filtered), len(s.all), s.snapshot, draftNote)))
 	}
-	b.WriteString("\n\n")
+	return out
+}
 
-	const settingW, formatW, scopeW = 52, 6, 6
-	b.WriteString(style.TableHeader.Render(fmt.Sprintf(
-		"  %-*s  %-*s  %-*s  %-4s  %s", settingW, "SETTING", formatW, "FORMAT", scopeW, "SCOPE", "ADMX", "DESCRIPTION")))
-	b.WriteString("\n")
-
-	if len(s.filtered) == 0 {
-		b.WriteString(style.DimRow.Render("  (no settings match)"))
-		return b.String()
+// tailCut keeps the end of a long path, where the setting's own name is.
+func tailCut(s string, w int) string {
+	if w <= 1 || lipgloss.Width(s) <= w {
+		return ansi.Truncate(s, max(w, 0), "")
 	}
-
-	visible := len(s.filtered)
-	if s.height > 0 {
-		maxRows := s.height - 7
-		if maxRows > 0 && maxRows < visible {
-			visible = maxRows
-		}
-	}
-	start := 0
-	if s.cursor >= visible {
-		start = s.cursor - visible + 1
-	}
-	end := start + visible
-	if end > len(s.filtered) {
-		end = len(s.filtered)
-	}
-
-	descW := s.width - settingW - formatW - scopeW - 20
-	if descW < 10 {
-		descW = 10
-	}
-	for i := start; i < end; i++ {
-		item := s.filtered[i]
-		admx := "no"
-		if item.ADMXBacked {
-			admx = "yes"
-		}
-		row := fmt.Sprintf("%-*s  %-*s  %-*s  %-4s  %s",
-			settingW, truncateTUI(item.Area+"/"+item.Name, settingW),
-			formatW, item.Format,
-			scopeW, item.Scope,
-			admx,
-			truncateTUI(strings.ReplaceAll(item.Description, "\n", " "), descW))
-		if i == s.cursor {
-			b.WriteString(style.SelectedRow.Render("> " + row))
-		} else {
-			b.WriteString(style.NormalRow.Render("  " + row))
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
+	return ansi.TruncateLeft(s, lipgloss.Width(s)-(w-1), "…")
 }
