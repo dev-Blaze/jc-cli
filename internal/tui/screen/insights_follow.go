@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -248,14 +249,15 @@ func (f *InsightsFormScreen) mergeFollow(data []json.RawMessage) int {
 	return len(fresh)
 }
 
-// followLine is the follow status: what it is doing and when it acts next.
-func (f *InsightsFormScreen) followLine() string {
+// followLines is the follow status: what it is doing and when it acts next,
+// then any caveat about completeness.
+func (f *InsightsFormScreen) followLines() []string {
 	s := &f.follow
 	if !s.on {
 		if s.stopped != "" {
-			return style.Error.Render("Follow " + s.stopped + " (f: restart)")
+			return []string{style.Error.Render("Follow " + s.stopped + " (f: restart)")}
 		}
-		return ""
+		return nil
 	}
 	line := "FOLLOW on"
 	switch {
@@ -266,13 +268,18 @@ func (f *InsightsFormScreen) followLine() string {
 	default:
 		line += "  next poll in " + until(s.nextPoll.Sub(f.now()))
 	}
+	out := []string{style.ResourceVerbs.Render(line)}
+	var notes []string
 	if s.gap {
-		line += fmt.Sprintf("  gap: over %d events in one poll, some were not fetched (r: reload)", insightsFollowLimit)
+		notes = append(notes, fmt.Sprintf("gap: over %d events in one poll (r: reload)", insightsFollowLimit))
 	}
 	if s.trimmed {
-		line += fmt.Sprintf("  history kept to newest %d", insightsMaxRows)
+		notes = append(notes, fmt.Sprintf("oldest trimmed (max %d)", insightsMaxRows))
 	}
-	return style.ResourceVerbs.Render(line)
+	if len(notes) > 0 {
+		out = append(out, style.Help.Render(strings.Join(notes, "  ")))
+	}
+	return out
 }
 
 func until(d time.Duration) string {

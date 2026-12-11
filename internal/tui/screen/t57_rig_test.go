@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ import (
 const t57Path = "/insights/directory/v1/events"
 
 var t57Base = time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+
+var t57Seq atomic.Int64
 
 type t57Event struct {
 	ID, Type, User, System string
@@ -41,7 +44,7 @@ func (e t57Event) JSON() json.RawMessage {
 func t57Events(n int, last time.Time, step time.Duration, user, system string) []t57Event {
 	out := make([]t57Event, n)
 	for i := range out {
-		out[i] = t57Event{ID: fmt.Sprintf("ev-%s-%s-%05d", user, system, i), Type: "user_login", User: user, System: system,
+		out[i] = t57Event{ID: fmt.Sprintf("ev-%06d", t57Seq.Add(1)), Type: "user_login", User: user, System: system,
 			TS: last.Add(-time.Duration(n-1-i) * step)}
 	}
 	return out
@@ -50,6 +53,7 @@ func t57Events(n int, last time.Time, step time.Duration, user, system string) [
 type t57Req struct {
 	Body map[string]any
 	N    int
+	At   time.Time // the fake clock when the request arrived
 }
 
 // t57Server is a fake Directory Insights: it filters by start/end time and by
@@ -59,6 +63,7 @@ type t57Server struct {
 	events []t57Event
 	reqs   []t57Req
 	status func(n int) int // non-200 answers request n (1-based)
+	clock  func() time.Time
 }
 
 func (s *t57Server) add(ev ...t57Event) {
@@ -92,7 +97,7 @@ func (s *t57Server) handle(_ *http.Request, body []byte) (int, string) {
 	var b map[string]any
 	_ = json.Unmarshal(body, &b)
 	n := len(s.reqs) + 1
-	s.reqs = append(s.reqs, t57Req{Body: b, N: n})
+	s.reqs = append(s.reqs, t57Req{Body: b, N: n, At: s.clock()})
 	if s.status != nil {
 		if code := s.status(n); code != http.StatusOK {
 			return code, `{"message":"fixture failure"}`
@@ -167,7 +172,8 @@ type t57Rig struct {
 func newT57Rig(t *testing.T, dest *session.Destination) *t57Rig {
 	t.Helper()
 	e := newUXEnv(t)
-	r := &t57Rig{t: t, e: e, srv: &t57Server{}, now: t57Base}
+	r := &t57Rig{t: t, e: e, now: t57Base}
+	r.srv = &t57Server{clock: func() time.Time { return r.now }}
 	uxSwap(t, &api.InsightsNowFunc, func() time.Time { return r.now })
 	uxSwap(t, &insightsTick, func(_ time.Duration, fn func(time.Time) tea.Msg) tea.Cmd {
 		return func() tea.Msg { return fn(r.now) }
@@ -234,6 +240,7 @@ func (r *t57Rig) key(names ...string) {
 	r.t.Helper()
 	for _, n := range names {
 		_, c := r.f.Update(uxKeyMsg(r.t, n))
+		r.f.View() // the program renders after every update; the table is sized there
 		r.run(c)
 	}
 }

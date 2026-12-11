@@ -773,10 +773,9 @@ func (f *InsightsFormScreen) fitTable(above ...int) {
 
 func (f *InsightsFormScreen) viewResults() string {
 	lines := append(f.contextLines(), f.statusLine())
-	for _, l := range []string{f.followLine(), f.pageErrLine()} {
-		if l != "" {
-			lines = append(lines, l)
-		}
+	lines = append(lines, f.followLines()...)
+	if l := f.pageErrLine(); l != "" {
+		lines = append(lines, l)
 	}
 	w, h := f.width, f.height
 	if w <= 0 || h <= 0 { // not sized yet
@@ -822,7 +821,7 @@ func (f *InsightsFormScreen) statusLine() string {
 	case n == 0:
 		s = "no events match"
 	case f.more && n >= insightsMaxRows:
-		s = fmt.Sprintf("newest %d events shown, older events exist: narrow the scope, event type or time range", n)
+		s = fmt.Sprintf("newest %d events shown; older ones exist, narrow the query", n)
 	case f.more:
 		s = fmt.Sprintf("newest %d events shown, more exist", n)
 	default:
