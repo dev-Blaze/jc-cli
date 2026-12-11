@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -29,10 +28,9 @@ func newTUICmd() *cobra.Command {
 			entries := tui.BuildRegistry()
 			home := screen.NewHomeScreen(entries)
 			app := tui.NewApp(home, session)
-			recents := &screen.PaletteRecents{}
-			app.InstallGlobal(binding.Binding{Key: key.NewBinding(key.WithKeys(":", "ctrl+k"), key.WithHelp(":", "palette")), Group: "Global", Priority: 25, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
-				return func() tea.Msg { return tui.PushScreenMsg{Screen: screen.NewPaletteScreen(entries, session, recents)} }
-			}})
+			// :/ctrl+k palette overlay and session-scoped recents of every navigation.
+			// T-6.1: pass a screen.PaletteAction here to advertise the profile switcher.
+			screen.InstallPalette(app, entries, session, nil)
 			app.InstallGlobal(binding.Binding{Key: tui.ContractKeyMap.Dashboard, Group: "Global", Priority: 12, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
 				return func() tea.Msg { return tui.PushScreenMsg{Screen: screen.NewDashboardScreen()} }
 			}})

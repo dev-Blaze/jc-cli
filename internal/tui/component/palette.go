@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -74,6 +75,7 @@ type Palette[T any] struct {
 func NewPalette[T any]() *Palette[T] {
 	p := &Palette[T]{}
 	p.input = textinput.New()
+	p.input.CharLimit = 200
 	p.input.Focus()
 	return p
 }
@@ -164,14 +166,14 @@ func (p *Palette[T]) View() string {
 	if p.Width <= 0 || p.Height <= 0 {
 		return ""
 	}
-	lines := []string{ansi.Truncate("> "+SanitizeTerminalText(p.Query()), p.Width, "")}
+	lines := []string{ansi.Truncate(style.Glyphs().Focus+" "+SanitizeTerminalText(p.Query()), p.Width, "")}
 	body := p.Height - 1
 	if body == 0 {
 		return lines[0]
 	}
 	switch {
 	case p.Loading:
-		lines = append(lines, "Loading…")
+		lines = append(lines, "Loading...")
 	case p.Err != nil:
 		lines = append(lines, SanitizeTerminalText(p.Err.Error()))
 	case len(p.visible) == 0:
@@ -187,11 +189,14 @@ func (p *Palette[T]) View() string {
 			item := p.items[p.visible[i]]
 			prefix := "  "
 			if i == p.cursor {
-				prefix = "> "
+				prefix = style.Glyphs().Selected + " "
 			}
 			line := prefix + SanitizeTerminalText(item.Label)
 			if item.Detail != "" {
 				line += "  " + SanitizeTerminalText(item.Detail)
+			}
+			if i == p.cursor {
+				line = style.Selected.Render(ansi.Truncate(line, p.Width, ""))
 			}
 			lines = append(lines, line)
 		}

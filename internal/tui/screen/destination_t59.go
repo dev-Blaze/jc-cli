@@ -3,6 +3,7 @@ package screen
 import (
 	"strings"
 
+	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/config"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
@@ -59,9 +60,16 @@ func PaletteDestinations(entries []tui.ResourceEntry, sess *session.Session) ([]
 	return results, nil
 }
 
-// PaletteRecents keeps navigation history in memory, separated by session identity.
+// PaletteRecents keeps navigation history in memory, separated by session
+// identity (profile, org, region), so another org's places never show.
 type PaletteRecents struct {
 	byScope map[config.PinScope][]Destination
+}
+
+const recentsMax = 10
+
+func recentScope(sess *session.Session) config.PinScope {
+	return config.PinScope{Profile: sess.Profile(), OrgID: sess.OrgID(), Region: sess.Hosts().Region}
 }
 
 // Add records a destination as most recent, keeping at most ten distinct places.
@@ -72,10 +80,10 @@ func (r *PaletteRecents) Add(sess *session.Session, d Destination) {
 	if r.byScope == nil {
 		r.byScope = make(map[config.PinScope][]Destination)
 	}
-	scope := config.PinScope{Profile: sess.Profile(), OrgID: sess.OrgID(), Region: sess.Hosts().Region}
+	scope := recentScope(sess)
 	next := []Destination{d}
 	for _, old := range r.byScope[scope] {
-		if old.Destination != d.Destination && len(next) < 10 {
+		if old.Destination != d.Destination && len(next) < recentsMax {
 			next = append(next, old)
 		}
 	}
@@ -87,6 +95,53 @@ func (r *PaletteRecents) List(sess *session.Session) []Destination {
 	if sess == nil {
 		return nil
 	}
-	scope := config.PinScope{Profile: sess.Profile(), OrgID: sess.OrgID(), Region: sess.Hosts().Region}
-	return append([]Destination(nil), r.byScope[scope]...)
+	return append([]Destination(nil), r.byScope[recentScope(sess)]...)
+}
+
+// Observe is the shell hook that records every screen the operator navigates
+// to (Home and sub-menu opens, pins, palette picks, drill-downs, direct detail),
+// not just palette picks: register it with App.ObserveNavigation. Going back
+// and overlays are not navigation to a new place.
+func (r *PaletteRecents) Observe(entries []tui.ResourceEntry) func(tui.NavEvent) {
+	return func(e tui.NavEvent) {
+		if e.Kind != tui.NavPush && e.Kind != tui.NavReplace {
+			return
+		}
+		if d, ok := ScreenDestination(entries, e.Screen); ok {
+			r.Add(e.Session, d)
+		}
+	}
+}
+
+// ScreenDestination is the typed destination a mounted screen stands for, or
+// false for one that is not a place (help, forms opened from a list, the dashboard).
+func ScreenDestination(entries []tui.ResourceEntry, s tui.Screen) (Destination, bool) {
+	switch v := s.(type) {
+	case *ListScreen:
+		return Destination{Destination: v.Destination()}, true
+	case *DetailScreen:
+		return Destination{Destination: session.Destination{Resource: v.entry.Key, ID: v.id}, Label: safe(v.name)}, true
+	case *InsightsFormScreen:
+		d := session.Destination{Resource: "insights"}
+		if v.serviceIdx > 0 {
+			d.InsightsScope = EncodeInsightsScope(api.ValidInsightsServices[v.serviceIdx], insightsTimeRangePresets[v.timeRangeIdx])
+		}
+		return Destination{Destination: d}, true
+	case nil:
+		return Destination{}, false
+	}
+	// Sub-menus and bespoke areas carry no key; their title is the registry label.
+	var found Destination
+	var visit func([]tui.ResourceEntry)
+	visit = func(es []tui.ResourceEntry) {
+		for _, e := range es {
+			_, bespoke := bespokeScreens[e.Key]
+			if (bespoke || len(e.SubMenu) > 0) && e.DisplayName == s.Title() && found.Resource == "" {
+				found = EntryDestination(e)
+			}
+			visit(e.SubMenu)
+		}
+	}
+	visit(entries)
+	return found, found.Resource != ""
 }

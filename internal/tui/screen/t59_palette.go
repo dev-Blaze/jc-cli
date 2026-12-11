@@ -1,34 +1,49 @@
 package screen
 
 import (
-	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
+	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
+// PaletteAction is an extra palette row a later task installs (the profile
+// switcher, T-6.1). Run executes after the palette has closed, on the current
+// screen; it may return tui.OpenOverlayMsg. A palette without installed actions
+// advertises none: nothing here knows about a profile switch.
+type PaletteAction struct {
+	Label, Detail string
+	Run           func() tea.Cmd
+}
+
 type paletteChoice struct {
 	destination Destination
 	dashboard   bool
-	sso         bool
+	action      *PaletteAction
+	notice      bool // a non-selectable status row
 }
 
-// PaletteScreen is an ephemeral navigation overlay; it never executes writes.
-type PaletteScreen struct {
-	entries       []tui.ResourceEntry
-	sess          *session.Session
-	recents       *PaletteRecents
-	resolver      *DestinationResolver
-	search        *ObjectSearch
-	palette       *component.Palette[paletteChoice]
-	width, height int
+// PaletteOverlay is the command palette: a tui.Overlay drawn over the current
+// screen. It only navigates; it never executes a write (an action runs as its
+// own screen and plan).
+type PaletteOverlay struct {
+	entries  []tui.ResourceEntry
+	sess     *session.Session
+	recents  *PaletteRecents
+	actions  []PaletteAction
+	resolver *DestinationResolver
+	search   *ObjectSearch
+	palette  *component.Palette[paletteChoice]
 }
 
-func NewPaletteScreen(entries []tui.ResourceEntry, sess *session.Session, recents *PaletteRecents) *PaletteScreen {
-	p := &PaletteScreen{entries: entries, sess: sess, recents: recents, resolver: NewDestinationResolver(entries), palette: component.NewPalette[paletteChoice]()}
+// NewPaletteOverlay builds the palette. recents may be nil; actions are the
+// installed extras.
+func NewPaletteOverlay(entries []tui.ResourceEntry, sess *session.Session, recents *PaletteRecents, actions ...PaletteAction) *PaletteOverlay {
+	p := &PaletteOverlay{entries: entries, sess: sess, recents: recents, actions: actions, resolver: NewDestinationResolver(entries), palette: component.NewPalette[paletteChoice]()}
 	if sess != nil {
 		p.search = NewObjectSearch(sess.Fetcher(), entries)
 	} else {
@@ -37,19 +52,52 @@ func NewPaletteScreen(entries []tui.ResourceEntry, sess *session.Session, recent
 	p.reset()
 	return p
 }
-func (*PaletteScreen) Title() string                 { return "Command palette" }
-func (*PaletteScreen) Init() tea.Cmd                 { return nil }
-func (*PaletteScreen) TextInputActive() bool         { return true }
-func (p *PaletteScreen) Bindings() []binding.Binding { return p.palette.Bindings() }
-func (p *PaletteScreen) Dispose()                    { p.search.Cancel() }
-func (p *PaletteScreen) reset() {
+
+// InstallPalette wires the palette into app: ":" and ctrl+k open it outside
+// text input and confirm prompts, and every screen the operator navigates to is
+// recorded as a recent for this session. recents is created when nil.
+func InstallPalette(app *tui.App, entries []tui.ResourceEntry, sess *session.Session, recents *PaletteRecents, actions ...PaletteAction) *PaletteRecents {
+	if recents == nil {
+		recents = &PaletteRecents{}
+	}
+	app.ObserveNavigation(recents.Observe(entries))
+	app.InstallGlobal(binding.Binding{Key: key.NewBinding(key.WithKeys(":", "ctrl+k"), key.WithHelp(":", "palette")), Group: "Global", Priority: 25, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
+		return func() tea.Msg {
+			return tui.OpenOverlayMsg{Overlay: NewPaletteOverlay(entries, sess, recents, actions...)}
+		}
+	}})
+	return recents
+}
+
+func (*PaletteOverlay) Init() tea.Cmd                 { return nil }
+func (p *PaletteOverlay) Bindings() []binding.Binding { return p.palette.Bindings() }
+func (p *PaletteOverlay) Dispose()                    { p.search.Cancel() }
+
+func paletteFrame() lipgloss.Style {
+	if style.Glyphs().Focus == ">" {
+		return lipgloss.NewStyle().Border(lipgloss.ASCIIBorder())
+	}
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+}
+
+func (p *PaletteOverlay) reset() {
 	p.palette.Unfiltered = false
 	p.palette.Loading = false
 	p.palette.Err = nil
-	sources, _ := PaletteDestinations(p.entries, p.sess)
-	items := []component.PaletteItem[paletteChoice]{{Label: "Dashboard", Value: paletteChoice{dashboard: true}}}
+	sources, pinErr := PaletteDestinations(p.entries, p.sess)
+	var items []component.PaletteItem[paletteChoice]
+	if pinErr != nil {
+		// Non-fatal: registry paths still work; pins are simply missing.
+		items = append(items, component.PaletteItem[paletteChoice]{Label: "Pins could not be read: " + safe(pinErr.Error()), Detail: "Notice", Search: "pins notice", Value: paletteChoice{notice: true}})
+	}
+	items = append(items, component.PaletteItem[paletteChoice]{Label: "Dashboard", Value: paletteChoice{dashboard: true}})
 	if _, ok := p.resolver.Entry("insights"); ok {
-		items = append(items, component.PaletteItem[paletteChoice]{Label: "SSO last 24h", Value: paletteChoice{sso: true}})
+		d := SSOLast24h()
+		items = append(items, component.PaletteItem[paletteChoice]{Label: d.Label, Search: "sso insights last 24h", Value: paletteChoice{destination: d}})
+	}
+	for i := range p.actions {
+		a := &p.actions[i]
+		items = append(items, component.PaletteItem[paletteChoice]{Label: safe(a.Label), Detail: safe(a.Detail), Value: paletteChoice{action: a}})
 	}
 	if p.recents != nil {
 		for _, d := range p.recents.List(p.sess) {
@@ -59,7 +107,7 @@ func (p *PaletteScreen) reset() {
 					label = e.DisplayName
 				}
 			}
-			items = append(items, component.PaletteItem[paletteChoice]{Label: label, Detail: "Recent", Search: label + " " + d.Resource, Value: paletteChoice{destination: d}})
+			items = append(items, component.PaletteItem[paletteChoice]{Label: safe(label), Detail: "Recent", Search: label + " " + d.Resource, Value: paletteChoice{destination: d}})
 		}
 	}
 	for _, s := range sources {
@@ -67,17 +115,21 @@ func (p *PaletteScreen) reset() {
 	}
 	p.palette.SetItems(items)
 }
-func (p *PaletteScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+
+func closeThen(cmd tea.Cmd) tea.Cmd {
+	return func() tea.Msg { return tui.CloseOverlayMsg{Then: cmd} }
+}
+
+func (p *PaletteOverlay) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
-		p.width, p.height = m.Width, m.Height
-		b := tui.ModalBounds(min(m.Width, 64), min(m.Height, 18), lipgloss.NewStyle().Border(lipgloss.RoundedBorder()))
+		b := tui.ModalBounds(min(m.Width, 64), min(m.Height, 18), paletteFrame())
 		p.palette.Width, p.palette.Height = b.Width, b.Height
 		return p, nil
 	case component.PaletteEvent[paletteChoice]:
 		switch m.Kind {
 		case component.PaletteClose:
-			return p, func() tea.Msg { return tui.PopScreenMsg{} }
+			return p, closeThen(nil)
 		case component.PaletteChanged:
 			_, _, object := p.search.ParseObjectSearch(m.Query)
 			cmd := p.search.Start(m.Query)
@@ -91,32 +143,7 @@ func (p *PaletteScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, cmd
 		case component.PaletteSelect:
-			if m.Item.dashboard {
-				return p, func() tea.Msg { return tui.ReplaceScreenMsg{Screen: NewDashboardScreen()} }
-			}
-			if m.Item.sso {
-				e, ok := p.resolver.Entry("insights")
-				if !ok {
-					return p, nil
-				}
-				f := NewInsightsFormScreen(e)
-				for i, service := range api.ValidInsightsServices {
-					if service == "sso" {
-						f.serviceIdx = i
-						break
-					}
-				}
-				return p, func() tea.Msg { return tui.ReplaceScreenMsg{Screen: f} }
-			}
-			s, err := p.resolver.Screen(m.Item.destination)
-			if err != nil {
-				p.palette.Err = err
-				return p, nil
-			}
-			if p.recents != nil {
-				p.recents.Add(p.sess, m.Item.destination)
-			}
-			return p, func() tea.Msg { return tui.ReplaceScreenMsg{Screen: s} }
+			return p, p.choose(m.Item)
 		}
 	case ObjectSearchMsg:
 		if !p.search.Accept(m) {
@@ -133,7 +160,28 @@ func (p *PaletteScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return p, p.palette.Update(msg)
 }
-func (p *PaletteScreen) View() string {
-	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Render(p.palette.View())
-	return lipgloss.Place(max(0, p.width), max(0, p.height), lipgloss.Center, lipgloss.Center, frame)
+
+// choose closes the palette and opens the pick, or keeps it open showing why not.
+func (p *PaletteOverlay) choose(c paletteChoice) tea.Cmd {
+	switch {
+	case c.notice:
+		return nil
+	case c.action != nil:
+		if c.action.Run == nil {
+			return closeThen(nil)
+		}
+		return closeThen(c.action.Run())
+	case c.dashboard:
+		return closeThen(func() tea.Msg { return tui.PushScreenMsg{Screen: NewDashboardScreen()} })
+	}
+	s, err := p.resolver.Screen(c.destination)
+	if err != nil {
+		p.palette.Err = err
+		return nil
+	}
+	return closeThen(func() tea.Msg { return tui.PushScreenMsg{Screen: s} })
+}
+
+func (p *PaletteOverlay) View() string {
+	return paletteFrame().Render(p.palette.View())
 }
