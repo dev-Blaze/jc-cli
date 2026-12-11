@@ -127,7 +127,7 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 		toInput:      input("empty = now", 40),
 		spinner:      sp,
 		fetcher:      fetch.NewFetcher(),
-		table:        component.Table{Columns: insightsDefaultFields},
+		table:        component.Table{Columns: insightsDefaultFields, Specs: insightsSpecs()},
 		now:          func() time.Time { return api.InsightsNowFunc() },
 		seen:         map[string]bool{},
 	}
@@ -175,6 +175,26 @@ func (f *InsightsFormScreen) applyScope(raw string) {
 
 // insightsDefaultFields are the default columns for insights results.
 var insightsDefaultFields = []string{"timestamp", "event_type", "initiated_by", "client_ip", "success"}
+
+// insightsSpecs shows who initiated an event by name, not as a JSON object.
+func insightsSpecs() []component.Column {
+	specs := make([]component.Column, len(insightsDefaultFields))
+	for i, k := range insightsDefaultFields {
+		specs[i] = component.Column{Key: k, Title: k}
+	}
+	specs[2].Renderer = func(raw json.RawMessage) string {
+		var o map[string]any
+		if json.Unmarshal(raw, &o) == nil {
+			for _, k := range []string{"username", "email", "id"} {
+				if v, ok := o[k].(string); ok && v != "" {
+					return v
+				}
+			}
+		}
+		return strings.Trim(string(raw), `"`)
+	}
+	return specs
+}
 
 // SetFetcher allows injecting a custom fetcher (for tests).
 func (f *InsightsFormScreen) SetFetcher(ft *fetch.Fetcher) {
@@ -422,7 +442,7 @@ func (f *InsightsFormScreen) hiddenRight() int {
 		f.visibleCols = f.table.VisibleColumns()
 		f.colsDirty = false
 	}
-	return max(0, len(f.table.Columns)-1-f.table.HorizontalOffset-(f.visibleCols-1))
+	return max(0, len(f.table.Specs)-1-f.table.HorizontalOffset-(f.visibleCols-1))
 }
 
 func (f *InsightsFormScreen) openEvent() tea.Cmd {
@@ -714,18 +734,25 @@ func (f *InsightsFormScreen) viewForm() string {
 	return strings.Join(out, "\n")
 }
 
-func (f *InsightsFormScreen) contextLine() string {
+// contextLines say what the results answer: the scope and event type first (the
+// part that must not be missed), then the service and window.
+func (f *InsightsFormScreen) contextLines() []string {
+	var out []string
+	var who []string
+	if d := f.spec.scope.describe(); d != "" {
+		who = append(who, "Scope: "+d)
+	}
+	if ev, ok := f.spec.filter["event_type"].(string); ok {
+		who = append(who, "Event: "+safe(ev))
+	}
+	if len(who) > 0 {
+		out = append(out, style.ResourceVerbs.Render(strings.Join(who, "  ")))
+	}
 	parts := []string{"Service: " + safe(f.spec.service), "From: " + insightsWire(f.spec.window.start)}
 	if !f.spec.window.end.IsZero() {
 		parts = append(parts, "To: "+insightsWire(f.spec.window.end))
 	}
-	if d := f.spec.scope.describe(); d != "" {
-		parts = append(parts, "Scope: "+d)
-	}
-	if ev, ok := f.spec.filter["event_type"].(string); ok {
-		parts = append(parts, "Event: "+safe(ev))
-	}
-	return style.Help.Render(strings.Join(parts, "  "))
+	return append(out, style.Help.Render(strings.Join(parts, "  ")))
 }
 
 // fitTable sizes the table below the lines above it.
@@ -745,7 +772,7 @@ func (f *InsightsFormScreen) fitTable(above ...int) {
 }
 
 func (f *InsightsFormScreen) viewResults() string {
-	lines := []string{f.contextLine(), f.statusLine()}
+	lines := append(f.contextLines(), f.statusLine())
 	for _, l := range []string{f.followLine(), f.pageErrLine()} {
 		if l != "" {
 			lines = append(lines, l)

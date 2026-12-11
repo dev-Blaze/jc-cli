@@ -72,9 +72,12 @@ func (s *insightsFollow) afterQuery(now time.Time) {
 	}
 }
 
+// insightsTick is tea.Tick; tests replace it so no test sleeps.
+var insightsTick = tea.Tick
+
 func (f *InsightsFormScreen) heartbeat() tea.Cmd {
 	g := f.follow.tickGen
-	return tea.Tick(time.Second, func(time.Time) tea.Msg { return insightsFollowTickMsg{Gen: g} })
+	return insightsTick(time.Second, func(time.Time) tea.Msg { return insightsFollowTickMsg{Gen: g} })
 }
 
 func (f *InsightsFormScreen) toggleFollow() tea.Cmd {
