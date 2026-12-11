@@ -71,7 +71,7 @@ type mfaOverviewLoadedMsg struct {
 
 func NewMFAOverviewScreen() *MFAOverviewScreen {
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 	return &MFAOverviewScreen{spinner: sp, loading: true, fetcher: fetch.NewFetcher()}
 }
@@ -92,7 +92,7 @@ func (s *MFAOverviewScreen) Init() tea.Cmd {
 	if style.Plain() {
 		return s.loadCmd() // no animation in plain mode
 	}
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // loadCmd reads the aggregate, using a fresh cached user read if there is one.
@@ -220,7 +220,7 @@ func (s *MFAOverviewScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if style.Plain() {
 					return s, s.loadOpt(true)
 				}
-				return s, tea.Batch(s.spinner.Tick, s.loadOpt(true))
+				return s, tea.Batch(style.SpinTick(s.spinner), s.loadOpt(true))
 			}
 		case "up", "k":
 			s.scroll--

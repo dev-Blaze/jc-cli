@@ -117,7 +117,7 @@ var (
 // NewWindowsMDMCSPListScreen builds the browse screen. The load fires from Init.
 func NewWindowsMDMCSPListScreen() *WindowsMDMCSPListScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	s := &WindowsMDMCSPListScreen{spinner: sp, loading: true, draft: &windowsMDMDraft{}}
 	s.list = component.NewPickList(component.PickListOptions[windows_mdm.Setting]{
@@ -162,7 +162,7 @@ func (s *WindowsMDMCSPListScreen) SafeToLeave() bool { return true }
 func (s *WindowsMDMCSPListScreen) Busy() bool        { return s.loading }
 
 func (s *WindowsMDMCSPListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // loadCmd runs the (possibly downloading) catalog load off the UI goroutine.
@@ -175,7 +175,7 @@ func (s *WindowsMDMCSPListScreen) loadCmd() tea.Cmd {
 
 func (s *WindowsMDMCSPListScreen) reload() tea.Cmd {
 	s.loading, s.err, s.loadErr = true, "", nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -207,6 +207,12 @@ func (s *WindowsMDMCSPListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case component.PickListEvent[windows_mdm.Setting]:
 		if m.Kind == component.PickListEnter {
 			return s, s.open(m.Item)
+		}
+		return s, nil
+
+	case tea.MouseMsg:
+		if !s.loading && s.err == "" {
+			t62PickMouse(s.list, m, 1) // the count line
 		}
 		return s, nil
 

@@ -159,6 +159,18 @@ func (t *Table) RowAt(x, y int) (int, bool) {
 	return row, true
 }
 
+// SelectAt moves the cursor to the row under table-local (x, y) and reports
+// whether there was one. It only selects: opening or acting on the row is the
+// host's key handler, never a click.
+func (t *Table) SelectAt(x, y int) bool {
+	row, ok := t.RowAt(x, y)
+	if ok {
+		t.Cursor = row
+		t.keepVisible()
+	}
+	return ok
+}
+
 // SortRows sorts a private copy by raw values; missing values always come last.
 func (t *Table) SortRows(key string, desc bool) {
 	var col Column

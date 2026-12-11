@@ -122,7 +122,7 @@ func (d *DetailScreen) SetSession(s *session.Session) {
 // NewDetailScreen creates a detail screen for a specific resource.
 func NewDetailScreen(entry tui.ResourceEntry, id, name string) *DetailScreen {
 	s := spinner.New()
-	s.Spinner = spinner.Dot
+	s.Spinner = style.PlainSpinner(spinner.Dot)
 	s.Style = style.Spinner
 
 	var targets []string
@@ -173,7 +173,7 @@ func (d *DetailScreen) Title() string {
 }
 
 func (d *DetailScreen) Init() tea.Cmd {
-	return tea.Batch(d.spinner.Tick, d.loadDetail(false))
+	return tea.Batch(style.SpinTick(d.spinner), d.loadDetail(false))
 }
 
 // readCmd is the uncached read of this object, or nil when it has no endpoint.
@@ -238,7 +238,7 @@ func (d *DetailScreen) loadDetail(refresh bool) tea.Cmd {
 		d.refreshing = false
 		return nil
 	}
-	return tea.Batch(d.spinner.Tick, func() tea.Msg {
+	return tea.Batch(style.SpinTick(d.spinner), func() tea.Msg {
 		r, err := run()
 		return detailLoadMsg{Generation: gen, Result: r, Err: err}
 	})

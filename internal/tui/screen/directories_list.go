@@ -76,7 +76,7 @@ type loadDirectoriesMsg struct {
 
 func NewDirectoriesListScreen() *DirectoriesListScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	s := &DirectoriesListScreen{spinner: sp, loading: true}
 	s.list = component.NewPickList(component.PickListOptions[directoryRow]{
@@ -116,7 +116,7 @@ func (s *DirectoriesListScreen) Title() string { return "Directory Integrations"
 func (s *DirectoriesListScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *DirectoriesListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DirectoriesListScreen) loadCmd() tea.Cmd {
@@ -174,7 +174,7 @@ func (s *DirectoriesListScreen) refresh() tea.Cmd {
 		return nil
 	}
 	s.loading, s.loadErr = true, nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DirectoriesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -199,6 +199,11 @@ func (s *DirectoriesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.loadErr, s.loaded, s.rows = nil, true, m.rows
 		s.list.SetItems(m.rows)
+		return s, nil
+	case tea.MouseMsg:
+		if s.ready() && len(s.rows) > 0 {
+			t62PickMouse(s.list, m, 1) // the summary line
+		}
 		return s, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {

@@ -98,7 +98,7 @@ type EventDetailScreen struct {
 // NewEventDetailScreen creates an event detail screen from raw event JSON.
 func NewEventDetailScreen(data json.RawMessage) *EventDetailScreen {
 	s := spinner.New()
-	s.Spinner = spinner.Dot
+	s.Spinner = style.PlainSpinner(spinner.Dot)
 	s.Style = style.Spinner
 
 	return &EventDetailScreen{
@@ -225,7 +225,7 @@ func (e *EventDetailScreen) triggerExplain() tea.Cmd {
 		e.viewport.GotoBottom()
 	}
 
-	return tea.Batch(e.spinner.Tick, func() tea.Msg {
+	return tea.Batch(style.SpinTick(e.spinner), func() tea.Msg {
 		client, err := newAskClientFunc()
 		if err != nil {
 			return ExplainResultMsg{Generation: gen, Err: err, Setup: true}

@@ -79,7 +79,7 @@ type loadPatchPoliciesMsg struct {
 
 func NewPatchPoliciesListScreen() *PatchPoliciesListScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	s := &PatchPoliciesListScreen{spinner: sp, loading: true}
 	s.list = component.NewPickList(component.PickListOptions[patchPolicyRow]{
@@ -104,7 +104,7 @@ func (s *PatchPoliciesListScreen) Title() string { return "Patch Management" }
 func (s *PatchPoliciesListScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *PatchPoliciesListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // loadCmd lists /policies and keeps the OS-update template family.
@@ -160,7 +160,7 @@ func (s *PatchPoliciesListScreen) refresh() tea.Cmd {
 		return nil
 	}
 	s.loading, s.loadErr = true, nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *PatchPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -185,6 +185,11 @@ func (s *PatchPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.loadErr, s.loaded, s.rows = nil, true, m.rows
 		s.list.SetItems(m.rows)
+		return s, nil
+	case tea.MouseMsg:
+		if s.ready() && len(s.rows) > 0 {
+			t62PickMouse(s.list, m, 1) // the count line
+		}
 		return s, nil
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
@@ -280,7 +285,7 @@ type loadPatchPolicyDetailMsg struct {
 
 func NewPatchPolicyDetailScreen(row patchPolicyRow) *PatchPolicyDetailScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	return &PatchPolicyDetailScreen{row: row, spinner: sp, loading: true}
 }
@@ -290,7 +295,7 @@ func (s *PatchPolicyDetailScreen) Title() string { return "Patch policy: " + saf
 func (s *PatchPolicyDetailScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *PatchPolicyDetailScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *PatchPolicyDetailScreen) loadCmd() tea.Cmd {
@@ -332,7 +337,7 @@ func (s *PatchPolicyDetailScreen) retry() tea.Cmd {
 		return nil
 	}
 	s.loading, s.loadErr = true, nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // Bindings: scrolling only when the body overflows, retry only after a failure.

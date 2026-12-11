@@ -169,7 +169,7 @@ func NewBlankWorkflowAuthoringScreen() *WorkflowAuthoringScreen {
 
 func NewWorkflowAuthoringScreen(t workflow.Template) *WorkflowAuthoringScreen {
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 
 	ti := textinput.New()
@@ -256,7 +256,7 @@ func (s *WorkflowAuthoringScreen) HelpKeys() string { return hints(s.Bindings())
 
 func (s *WorkflowAuthoringScreen) Init() tea.Cmd {
 	s.input.Focus()
-	return tea.Batch(s.spinner.Tick, textinput.Blink)
+	return tea.Batch(style.SpinTick(s.spinner), textinput.Blink)
 }
 
 // Reveal applies the picker's answer (or notices that none was given) once the
@@ -645,7 +645,7 @@ func (s *WorkflowAuthoringScreen) confirmCreate() tea.Cmd {
 		return nil
 	}
 	s.stage = wfAuthorStageCreating
-	return tea.Batch(s.spinner.Tick, s.createCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.createCmd())
 }
 
 // answer opens a picker for a resolvable marker, or a text prompt for free text.

@@ -166,7 +166,7 @@ type ppSavedMsg struct {
 
 func NewPasswordPolicyScreen() *PasswordPolicyScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	ti := textinput.New()
 	ti.CharLimit = 10
@@ -194,7 +194,7 @@ func (s *PasswordPolicyScreen) Dirty() bool {
 func (s *PasswordPolicyScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *PasswordPolicyScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // orgOf picks the organization to edit from the list the credential can see:
@@ -440,7 +440,7 @@ func (s *PasswordPolicyScreen) execute(a session.Action) tea.Cmd {
 	s.result = nil
 	orgID, base, changed := s.orgID, s.base, s.changedKeys()
 	var spent atomic.Bool
-	return tea.Batch(s.spinner.Tick, func() tea.Msg {
+	return tea.Batch(style.SpinTick(s.spinner), func() tea.Msg {
 		if !spent.CompareAndSwap(false, true) {
 			return ppSavedMsg{err: errors.New("write already submitted")}
 		}
@@ -549,7 +549,7 @@ func (s *PasswordPolicyScreen) changedFields() []string {
 func (s *PasswordPolicyScreen) reload() tea.Cmd {
 	s.stage, s.err, s.result = ppStageLoading, "", nil
 	s.loadErr, s.groupErr = nil, nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *PasswordPolicyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -604,7 +604,7 @@ func (s *PasswordPolicyScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.stage = ppStageLoading
 		// The reload does not clear s.result: what happened stays on screen.
-		return s, tea.Batch(s.spinner.Tick, s.loadCmd(), flashCmd(text, sev))
+		return s, tea.Batch(style.SpinTick(s.spinner), s.loadCmd(), flashCmd(text, sev))
 
 	case tea.KeyMsg:
 		s.err = ""

@@ -348,6 +348,40 @@ func (p *PickList[T]) RowAt(x, y int) (T, bool) {
 	return p.items[p.visible[i]], true
 }
 
+// SelectAt moves the cursor to the row under local view coordinates (the same
+// ones RowAt takes) and reports whether it moved onto a row. Headings, chrome,
+// loading and error states select nothing. It never fires an Enter or action
+// event: a click chooses what is focused, the keyboard acts on it.
+func (p *PickList[T]) SelectAt(x, y int) bool {
+	if _, ok := p.RowAt(x, y); !ok {
+		return false
+	}
+	if p.visibleBodyLines() < 3 { // RowAt answered for the single focused line: already selected
+		return true
+	}
+	prompt, _ := p.split()
+	row, _ := p.table.RowAt(x, y-prompt)
+	p.jump(row, 1)
+	return true
+}
+
+// Wheel moves the selection by delta rows (negative is up), skipping headings,
+// and keeps it in view. It does nothing while loading, failed or empty.
+func (p *PickList[T]) Wheel(delta int) {
+	if p.Loading || p.Err != nil || len(p.visible) == 0 || delta == 0 {
+		return
+	}
+	dir := 1
+	if delta < 0 {
+		dir = -1
+	}
+	p.table.Cursor += delta
+	p.clamp(dir)
+	p.remember()
+}
+
+func (p *PickList[T]) visibleBodyLines() int { _, body := p.split(); return body }
+
 func (p *PickList[T]) View() string {
 	if p.Width <= 0 || p.Height <= 0 {
 		return ""

@@ -114,7 +114,7 @@ type DeviceSettingsScreen struct {
 
 func NewDeviceSettingsScreen() *DeviceSettingsScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	return &DeviceSettingsScreen{spinner: sp, stage: dsStageLoading}
 }
@@ -148,7 +148,7 @@ func (s *DeviceSettingsScreen) SetSession(v *session.Session) {
 }
 
 func (s *DeviceSettingsScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DeviceSettingsScreen) dropPlan() {
@@ -423,7 +423,7 @@ func (s *DeviceSettingsScreen) execute(a session.Action) tea.Cmd {
 	s.result = nil
 	sess, signRaw, syncRaw := s.session, s.signRaw, s.syncRaw
 	var spent atomic.Bool
-	return tea.Batch(s.spinner.Tick, func() tea.Msg {
+	return tea.Batch(style.SpinTick(s.spinner), func() tea.Msg {
 		if !spent.CompareAndSwap(false, true) {
 			return dsSavedMsg{err: errors.New("write already submitted")}
 		}
@@ -538,7 +538,7 @@ func (s *DeviceSettingsScreen) resultLines(msg dsSavedMsg) []string {
 func (s *DeviceSettingsScreen) reload() tea.Cmd {
 	s.stage, s.result = dsStageLoading, nil
 	s.loadErr = nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DeviceSettingsScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -581,7 +581,7 @@ func (s *DeviceSettingsScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			text, sev = "Save incomplete: see the result", component.Warn
 		}
 		// The reload does not clear s.result: what was applied stays on screen.
-		return s, tea.Batch(s.spinner.Tick, s.loadCmd(), flashCmd(text, sev))
+		return s, tea.Batch(style.SpinTick(s.spinner), s.loadCmd(), flashCmd(text, sev))
 
 	case tea.KeyMsg:
 		if s.stage == dsStageSaving {

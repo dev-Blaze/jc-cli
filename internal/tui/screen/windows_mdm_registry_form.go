@@ -108,7 +108,7 @@ func NewWindowsMDMRegistryFormScreen() *WindowsMDMRegistryFormScreen {
 	name.CharLimit = 128
 
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 
 	s := &WindowsMDMRegistryFormScreen{nameInput: name, rows: []windowsRegistryRow{newWindowsRegistryRow()}, spinner: sp}
@@ -550,7 +550,7 @@ func (s *WindowsMDMRegistryFormScreen) execute(a session.Action) tea.Cmd {
 		func(t windows_mdm.CustomTemplate) map[string]any {
 			return windows_mdm.BuildRegistryPolicyBody(name, t, keys)
 		})
-	return tea.Batch(s.spinner.Tick, write)
+	return tea.Batch(style.SpinTick(s.spinner), write)
 }
 
 // stillReviewed is true when the live form still validates to exactly the rows

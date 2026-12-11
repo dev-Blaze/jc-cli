@@ -119,6 +119,8 @@ func setDefaults() {
 	viper.SetDefault("ask.url", "")
 	viper.SetDefault("ask.max_commands", 10)
 	viper.SetDefault("ask.confirm_before_execute", true)
+	viper.SetDefault("tui.mouse", false)
+	viper.SetDefault("tui.plain", false)
 }
 
 // bindEnvVars registers explicit mappings from environment variable names
@@ -449,6 +451,8 @@ var ValidConfigKeys = []string{
 	"ask.max_commands",
 	"ask.confirm_before_execute",
 	"tui.bookmarks",
+	"tui.mouse",
+	"tui.plain",
 }
 
 // SetConfigValue sets a config key using dot notation and writes the config
@@ -472,7 +476,7 @@ func coerceValue(key, value string) interface{} {
 	case "defaults.confirm_destructive", "defaults.color", "cache.enabled",
 		"mcp.read_only", "mcp.audit_log", "mcp.plan_first",
 		"mcp.require_step_up_for_destructive", "mcp.sign_destructive_ops",
-		"ask.confirm_before_execute":
+		"ask.confirm_before_execute", "tui.mouse", "tui.plain":
 		// Attempt bool conversion.
 		switch strings.ToLower(value) {
 		case "true", "1", "yes":
@@ -483,6 +487,10 @@ func coerceValue(key, value string) interface{} {
 	}
 	return value
 }
+
+// TUIMouse reports whether the TUI should capture the mouse (wheel and click
+// selection). Off by default: capture stops the terminal's own text selection.
+func TUIMouse() bool { return viper.GetBool("tui.mouse") }
 
 // MCPRateLimit returns the configured MCP rate limit (calls/minute).
 func MCPRateLimit() int {

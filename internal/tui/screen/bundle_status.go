@@ -38,7 +38,7 @@ type bundleStatusMsg struct {
 
 func NewBundleStatusScreen(b *bundle.Bundle) *BundleStatusScreen {
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 	s := &BundleStatusScreen{bundle: b, spinner: sp, loading: true}
 	s.pg.src = s.bodyLines
@@ -52,7 +52,7 @@ func (s *BundleStatusScreen) Busy() bool        { return s.loading }
 func (s *BundleStatusScreen) SafeToLeave() bool { return true }
 
 func (s *BundleStatusScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.statusCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.statusCmd())
 }
 
 func (s *BundleStatusScreen) statusCmd() tea.Cmd {
@@ -75,7 +75,7 @@ func (s *BundleStatusScreen) statusCmd() tea.Cmd {
 
 func (s *BundleStatusScreen) refresh() tea.Cmd {
 	s.loading, s.err, s.report, s.pg.off = true, "", nil, 0
-	return tea.Batch(s.spinner.Tick, s.statusCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.statusCmd())
 }
 
 func (s *BundleStatusScreen) Bindings() []binding.Binding {
