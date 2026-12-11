@@ -132,6 +132,9 @@ func (d *DashboardScreen) sourceState(keys ...string) sourceState {
 func (d *DashboardScreen) caption(keys ...string) string {
 	s := d.sourceState(keys...)
 	var parts []string
+	if s.have { // first: a long error text is cut at the end, never the stamp
+		parts = append(parts, "updated "+timeText(s.oldest))
+	}
 	switch {
 	case s.loading && !s.have:
 		parts = append(parts, d.loadingText())
@@ -143,9 +146,6 @@ func (d *DashboardScreen) caption(keys ...string) string {
 		parts = append(parts, "refresh failed: "+safe(s.err))
 	case s.err != "":
 		parts = append(parts, "failed: "+safe(s.err)+" (r retries)")
-	}
-	if s.have {
-		parts = append(parts, "updated "+timeText(s.oldest))
 	}
 	return strings.Join(parts, " | ")
 }

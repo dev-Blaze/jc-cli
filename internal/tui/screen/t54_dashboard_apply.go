@@ -280,7 +280,7 @@ func (d *DashboardScreen) commitSample() {
 				break
 			}
 		}
-		d.errors[wkPolicies] = fmt.Sprintf("statuses of all %d sampled policies failed: %s", len(p.want), why)
+		d.errors[wkPolicies] = fmt.Sprintf("all %d status reads failed: %s", len(p.want), why)
 		return
 	}
 	delete(d.errors, wkPolicies)
@@ -336,5 +336,6 @@ func (d *DashboardScreen) onInsights(msg fetch.InsightsCountResultMsg) tea.Cmd {
 	return nil
 }
 
-// timeText is a clock time for "updated" stamps.
-func timeText(t time.Time) string { return t.Local().Format("15:04:05") }
+// timeText is the time of an "updated" stamp: an unambiguous UTC instant, the
+// form the tables show for API timestamps.
+func timeText(t time.Time) string { return t.UTC().Format(time.RFC3339) }

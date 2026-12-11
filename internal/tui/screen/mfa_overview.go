@@ -250,9 +250,9 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 	state := "updated " + timeText(s.updated)
 	switch {
 	case s.loading:
-		state = "refreshing | " + state
+		state += " | refreshing"
 	case s.err != "":
-		state = "refresh failed: " + safe(s.err) + " | " + state + " (r retry)"
+		state += " | refresh failed: " + safe(s.err) + " (r retry)"
 	}
 	lines = append(lines, style.Subtitle.Render(state), "")
 	lines = append(lines, mfaHeader.Render("Org settings"),

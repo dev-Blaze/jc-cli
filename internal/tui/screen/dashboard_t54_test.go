@@ -405,7 +405,7 @@ func TestT54NoResetToZeroOnRefresh(t *testing.T) {
 		t.Fatal("refresh dropped the values")
 	}
 	during := d.renderContent()
-	for _, want := range []string{"refreshing", "updated 12:00:00", "40"} {
+	for _, want := range []string{"refreshing", "updated 2026-03-10T12:00:00Z", "40"} {
 		if !strings.Contains(during, want) {
 			t.Errorf("while refreshing, view lacks %q:\n%s", want, during)
 		}
@@ -418,7 +418,7 @@ func TestT54NoResetToZeroOnRefresh(t *testing.T) {
 	d.Update(dashPageMsg{Key: wkUserList, Generation: d.generations[wkUserList], Err: errors.New("boom <503>")})
 	d.Update(fetch.CountResultMsg{ResourceKey: "commands", Generation: d.generations["commands"], Err: errors.New("down")})
 	after := d.renderContent()
-	for _, want := range []string{"refresh failed: boom", "updated 12:00:00"} {
+	for _, want := range []string{"refresh failed: boom", "updated 2026-03-10T12:00:00Z"} {
 		if !strings.Contains(after, want) {
 			t.Errorf("after a failed refresh, view lacks %q:\n%s", want, after)
 		}
@@ -666,7 +666,7 @@ func TestT54PolicySampleFailureKeepsPreviousAndIsPartial(t *testing.T) {
 	if d.policyCompliance == nil || d.policyCompliance.Applied != 1 {
 		t.Fatal("previous sample lost")
 	}
-	if out := strings.Join(d.policyBlock(100).lines, "\n"); !strings.Contains(out, "refresh failed") || !strings.Contains(out, "bad gateway") {
+	if out := strings.Join(d.policyBlock(120).lines, "\n"); !strings.Contains(out, "refresh failed") || !strings.Contains(out, "bad gateway") {
 		t.Errorf("failure not shown:\n%s", out)
 	}
 }
