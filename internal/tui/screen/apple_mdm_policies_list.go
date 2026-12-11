@@ -80,22 +80,47 @@ var newV2ClientForMDMPolicies = api.NewV2Client
 // fires from Init so the visible delay is the first user-perceptible
 // hint that this is API-backed (vs the offline payloads catalog).
 func NewAppleMDMPoliciesListScreen() *AppleMDMPoliciesListScreen {
-	pl := component.NewPickList(component.PickListOptions[policyRow]{
+	s := &AppleMDMPoliciesListScreen{loading: true, width: 80}
+	s.list = component.NewPickList(component.PickListOptions[policyRow]{
 		ID:     func(p policyRow) string { return p.ID },
 		Search: func(p policyRow) string { return p.Name + " " + p.Template + " " + p.ID },
-		Row: func(p policyRow) json.RawMessage {
-			b, _ := json.Marshal(map[string]string{"name": safe(p.Name), "template": safe(p.Template), "id": safe(p.ID)})
-			return b
-		},
+		Row:    s.row,
 		Specs: []component.Column{
-			{Key: "name", Title: "NAME", MinWidth: 12, Flex: 3},
-			{Key: "template", Title: "TEMPLATE", MinWidth: 12, Flex: 1},
-			{Key: "id", Title: "ID", MinWidth: 24},
+			{Key: "name", Title: "NAME", MinWidth: 8, Flex: 3},
+			{Key: "family", Title: "OS FAMILY", MinWidth: 9},
+			{Key: "id", Title: "ID", MinWidth: 6},
 		},
 		Noun: "Custom MDM policies",
 	})
-	pl.Loading = true
-	return &AppleMDMPoliciesListScreen{list: pl, loading: true}
+	s.list.Loading = true
+	return s
+}
+
+// tableChrome is what the table keeps for itself: the selection marker, the
+// scrollbar and a spare cell (4) plus the gap between columns (2 each).
+func tableChrome(cols int) int { return 4 + 2*(cols-1) }
+
+// colWidths splits the row so the table never needs horizontal scrolling: the
+// ID and OS family are short and fixed, the name takes the rest. Cells are cut
+// by cell width here, before the table measures them.
+func (s *AppleMDMPoliciesListScreen) colWidths() (nameW, famW, idW int) {
+	avail := max(s.width-tableChrome(3), 24)
+	idW, famW = min(24, avail/3), 9
+	return max(avail-idW-famW, 8), famW, idW
+}
+
+// osFamily is the template's OS family: custom_mdm_profile_darwin is "darwin".
+func osFamily(template string) string {
+	if f := strings.TrimPrefix(template, customMDMTemplateFamilyPrefix); f != "" {
+		return f
+	}
+	return template
+}
+
+func (s *AppleMDMPoliciesListScreen) row(p policyRow) json.RawMessage {
+	nameW, famW, idW := s.colWidths()
+	b, _ := json.Marshal(map[string]string{"name": cellTrunc(safe(p.Name), nameW), "family": cellTrunc(safe(osFamily(p.Template)), famW), "id": cellTrunc(safe(p.ID), idW)})
+	return b
 }
 
 // SetSession attaches the session before Init.
@@ -164,7 +189,11 @@ func (s *AppleMDMPoliciesListScreen) loadCmd() tea.Cmd {
 func (s *AppleMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = m.Width, m.Height
+		if m.Width != s.width {
+			s.width = m.Width
+			s.list.SetItems(s.all) // cells are cut to the width
+		}
+		s.height = m.Height
 		return s, nil
 
 	case tui.RefreshListMsg:

@@ -38,27 +38,57 @@ type AppleMDMPayloadsListScreen struct {
 // catalog load happens in Init so tests can inject a stub via
 // applePayloadCatalogLoader.
 func NewAppleMDMPayloadsListScreen() *AppleMDMPayloadsListScreen {
+	s := &AppleMDMPayloadsListScreen{width: 80}
 	pl := component.NewPickList(component.PickListOptions[apple_mdm.Payload]{
 		ID:     func(p apple_mdm.Payload) string { return p.ID },
 		Search: func(p apple_mdm.Payload) string { return p.Type + " " + p.Title + " " + p.Description },
-		Row: func(p apple_mdm.Payload) json.RawMessage {
-			title := p.Title
-			if title == "" {
-				title = t51Dash()
-			}
-			plat := strings.Join(availablePlatformsForList(p.SupportedOS), ",")
-			b, _ := json.Marshal(map[string]string{"type": safe(p.Type), "title": safe(title), "platforms": safe(plat)})
-			return b
-		},
-		Specs: []component.Column{
-			{Key: "type", Title: "TYPE", MinWidth: 20, Flex: 3},
-			{Key: "title", Title: "TITLE", MinWidth: 10, Flex: 2},
-			{Key: "platforms", Title: "PLATFORMS", MinWidth: 9, Flex: 1},
-		},
-		Noun: "Apple payloads",
+		Row:    s.row,
+		Noun:   "Apple payloads",
 	})
+	s.list = pl
+	s.fit()
 	pl.Loading = true
-	return &AppleMDMPayloadsListScreen{list: pl}
+	return s
+}
+
+// platformsWideAt is the width from which the PLATFORMS column fits beside the others.
+const platformsWideAt = 100
+
+// colWidths splits the row among TYPE, TITLE and (when it fits) PLATFORMS so
+// the table never needs horizontal scrolling: the cells are cut here, by cell
+// width, before the table measures them.
+func (s *AppleMDMPayloadsListScreen) colWidths() (typeW, titleW, platW int) {
+	avail := max(s.width-tableChrome(2), 20)
+	if s.width >= platformsWideAt {
+		platW = 31
+		avail = max(s.width-tableChrome(3)-platW, 20)
+	}
+	typeW = avail * 55 / 100
+	return typeW, avail - typeW, platW
+}
+
+func (s *AppleMDMPayloadsListScreen) row(p apple_mdm.Payload) json.RawMessage {
+	typeW, titleW, platW := s.colWidths()
+	title := p.Title
+	if title == "" {
+		title = t51Dash()
+	}
+	b, _ := json.Marshal(map[string]string{
+		"type":      cellTrunc(safe(p.Type), typeW),
+		"title":     cellTrunc(safe(title), titleW),
+		"platforms": cellTrunc(safe(strings.Join(availablePlatformsForList(p.SupportedOS), ",")), platW),
+	})
+	return b
+}
+
+// fit chooses the columns for the current width and rebuilds the rows.
+func (s *AppleMDMPayloadsListScreen) fit() {
+	specs := []component.Column{{Key: "type", Title: "TYPE", MinWidth: 10, Flex: 1}, {Key: "title", Title: "TITLE", MinWidth: 8, Flex: 1}}
+	if _, _, platW := s.colWidths(); platW > 0 {
+		specs = append(specs, component.Column{Key: "platforms", Title: "PLATFORMS", MinWidth: platW + 1}) // the last column loses a cell to the scrollbar
+	}
+	s.list.Options.Specs = specs
+	s.list.SetItems(s.all)
 }
 
 // SetSession attaches the session; it decides whether the screens this one
@@ -97,7 +127,11 @@ func (s *AppleMDMPayloadsListScreen) loadCatalog() {
 func (s *AppleMDMPayloadsListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width, s.height = m.Width, m.Height
+		if m.Width != s.width {
+			s.width = m.Width
+			s.fit()
+		}
+		s.height = m.Height
 	case tea.KeyMsg:
 		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd

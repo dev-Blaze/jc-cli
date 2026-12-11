@@ -9,9 +9,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// t51PickBindings maps a PickList's bindings to the footer's vocabulary: one
-// "j/k move" entry, "/" filter, and enter reading the selection directly
-// (rather than waiting for the list's event). open is called with the focused
+// t51PickBindings maps a PickList's bindings to the footer's vocabulary: enter,
+// "/" filter and esc are advertised; the movement keys dispatch but, as on the
+// generic list, are not (k at the first row would advertise a key that cannot
+// react). Enter reads the selection directly rather than waiting for the list's event. open is called with the focused
 // item's enter; it is only offered where the list itself offers enter, which
 // means the focused row is visible.
 func t51PickBindings[T any](pl *component.PickList[T], openDesc string, open func(T) tea.Cmd) []binding.Binding {
@@ -25,12 +26,10 @@ func t51PickBindings[T any](pl *component.PickList[T], openDesc string, open fun
 		case filtering && keys[0] == "enter":
 			out = append(out, adv(groupNav, 90, "enter", "done", keys, b.Handler, nil))
 		case filtering && keys[0] == "down":
-			out = append(out, adv(groupNav, 70, "up/down", "move", keys, b.Handler, nil))
+			out = append(out, adv(groupNav, 70, "down", "next", keys, b.Handler, func() bool { return true }))
 		case filtering && keys[0] == "up":
 			out = append(out, hid(b.Handler, nil, keys...))
-		case keys[0] == "j":
-			out = append(out, adv(groupNav, 70, "j/k", "move", keys, b.Handler, nil))
-		case keys[0] == "k", keys[0] == "g", keys[0] == "G":
+		case keys[0] == "j", keys[0] == "k", keys[0] == "g", keys[0] == "G":
 			out = append(out, hid(b.Handler, nil, keys...))
 		case keys[0] == "enter":
 			out = append(out, adv(groupNav, 90, "enter", openDesc, keys, func() tea.Cmd {

@@ -25,7 +25,7 @@ import (
 // appleSecretName flags schema key names that hold secrets (Wi-Fi password,
 // PSK, VPN shared secret, SCEP challenge, PKCS#12 password, tokens). It is
 // applied to the vendored schema, never to tenant data.
-var appleSecretName = regexp.MustCompile(`(?i)pass(word|phrase|code)|passwd|psk|ppk|secret|challenge|token|private|devicekey|pkcs|credential|pwd|^pin$|recovery`)
+var appleSecretName = regexp.MustCompile(`(?i)pass(word|phrase|code)|passwd|psk|ppk|preshared|sharedkey|secret|challenge|token|private|devicekey|pkcs|credential|pwd|^pin$|recovery`)
 
 // appleKeySecret reports whether a schema key can carry a secret: anything of
 // type data (certificates, PKCS#12 and PayloadContent blobs) and any string-like

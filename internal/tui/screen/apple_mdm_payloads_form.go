@@ -361,7 +361,7 @@ func (s *AppleMDMPayloadsFormScreen) Bindings() []binding.Binding {
 	}
 }
 
-// step flips a toggle or moves an option row by d.
+// step flips a toggle or cycles an option row by d (it wraps, so the key always acts).
 func (s *AppleMDMPayloadsFormScreen) step(d int) {
 	f := s.focusedField()
 	switch {
@@ -369,7 +369,7 @@ func (s *AppleMDMPayloadsFormScreen) step(d int) {
 	case f.kind == mdmFieldKindBool:
 		f.boolValue = !f.boolValue
 	case f.kind == mdmFieldKindRangeList:
-		f.selectedIdx = max(0, min(f.selectedIdx+d, len(f.options)-1))
+		f.selectedIdx = (f.selectedIdx + d + len(f.options)) % len(f.options)
 	}
 }
 
@@ -513,7 +513,7 @@ func (s *AppleMDMPayloadsFormScreen) valueWidth() int {
 // scrolls inside the input instead of pushing the row past the edge.
 func (s *AppleMDMPayloadsFormScreen) layout() {
 	w := max(s.valueWidth()-1, 4)
-	s.nameInput.Width = max(s.width-14, 8)
+	s.nameInput.Width = max(s.width-2-len("Policy name: ")-1, 8) // marker, label, cursor
 	for i := range s.fields {
 		s.fields[i].text.Width = w
 	}

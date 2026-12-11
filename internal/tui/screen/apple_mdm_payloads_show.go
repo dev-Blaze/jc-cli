@@ -80,7 +80,7 @@ func (s *AppleMDMPayloadsShowScreen) Bindings() []binding.Binding {
 	}
 	ok := func() bool { return appleWriteAvailable(s.session, false) }
 	return []binding.Binding{
-		adv(groupNav, 90, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { s.viewport.LineDown(1); return nil }, nil),
+		adv(groupNav, 90, "j", "scroll", []string{"j", "down"}, func() tea.Cmd { s.viewport.LineDown(1); return nil }, nil),
 		hid(func() tea.Cmd { s.viewport.LineUp(1); return nil }, nil, "k", "up"),
 		hid(func() tea.Cmd { s.viewport.GotoTop(); return nil }, nil, "g", "home"),
 		hid(func() tea.Cmd { s.viewport.GotoBottom(); return nil }, nil, "G", "end"),
@@ -155,7 +155,7 @@ func (s *AppleMDMPayloadsShowScreen) renderBody(w int) string {
 // writeKeyBlock is one key as a stacked block: name and type, then what
 // constrains it, then the first line of its description.
 func writeKeyBlock(b *[]string, k apple_mdm.Key, w int) {
-	*b = append(*b, style.TableHeader.Render(cellTrunc(fmt.Sprintf("  %s  (%s)", safe(k.Name), defaultStrTUI(safe(k.Type), t51Dash())), w)))
+	*b = append(*b, style.ResourceName.Render(cellTrunc(fmt.Sprintf("  %s  (%s)", safe(k.Name), defaultStrTUI(safe(k.Type), t51Dash())), w)))
 	def := formatDefaultTUI(k.Default)
 	if appleKeySecret(k) && k.Default != nil {
 		def = "(hidden)" // a schema default for a secret field is never shown
