@@ -378,12 +378,13 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.stepDispatcher(start), s.pipeW, s.scope
 	s.finished = make(chan struct{})
 	finished := s.finished
+	send := teaProgramSend // read once here: the goroutine must not race a later swap of the hook
 	go func() {
 		defer close(finished)
 		defer release() // the lease ends with the executor, not with the screen
 		result, err := r.Execute(dispatcher, params, pipeW)
 		_ = pipeW.Close()
-		teaProgramSend(scope.Wrap(recipeDoneMsg{result: result, err: err}))
+		send(scope.Wrap(recipeDoneMsg{result: result, err: err}))
 	}()
 
 	return tea.Batch(

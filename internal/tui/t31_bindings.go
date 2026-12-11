@@ -198,16 +198,6 @@ func (a *App) routeKey(m tea.KeyMsg) tea.Cmd {
 		}
 		return a.updateFrame(a.nav.Depth()-1, m)
 	}
-	if a.browsing() {
-		// shortcut: remove once T-5.4 Dashboard Bindings() merge (Dashboard still uses legacy key dispatch; its settings key moved to , and c stays an alias).
-		if reflect.Indirect(reflect.ValueOf(a.nav.Current())).Type().Name() == "DashboardScreen" && (m.String() == "," || m.String() == "c") {
-			cmd := a.updateFrame(a.nav.Depth()-1, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
-			if m.String() == "c" {
-				return tea.Batch(cmd, a.update(FlashMsg{Text: "Settings moved to ,"}, FrameScope{}))
-			}
-			return cmd
-		}
-	}
 	if cmd, ok := a.screenBindings().Dispatch(m); ok {
 		return scopeUpdateIntentCmd(a.currentScope(), cmd, true)
 	}

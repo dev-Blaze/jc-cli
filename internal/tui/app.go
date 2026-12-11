@@ -242,7 +242,7 @@ func (a *App) update(msg tea.Msg, origin FrameScope) tea.Cmd {
 		}
 		return nil
 	case PushScreenMsg:
-		// shortcut: remove once T-5.4 Dashboard Bindings() merge (identify the Dashboard by type until F2 can check the current destination).
+		// F2 and the palette both push a Dashboard; never stack one on itself.
 		if current, next := reflect.TypeOf(a.nav.Current()), reflect.TypeOf(m.Screen); current != nil && current == next && current.Kind() == reflect.Ptr && current.Elem().Name() == "DashboardScreen" {
 			return nil
 		}
