@@ -71,7 +71,7 @@ type mfaOverviewLoadedMsg struct {
 
 func NewMFAOverviewScreen() *MFAOverviewScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
 	return &MFAOverviewScreen{spinner: sp, loading: true, fetcher: fetch.NewFetcher()}
 }
@@ -89,6 +89,9 @@ func (s *MFAOverviewScreen) SetSession(v *session.Session) {
 func (s *MFAOverviewScreen) Title() string { return "MFA Overview" }
 
 func (s *MFAOverviewScreen) Init() tea.Cmd {
+	if style.Plain() {
+		return s.loadCmd() // no animation in plain mode
+	}
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
@@ -214,6 +217,9 @@ func (s *MFAOverviewScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			if !s.loading {
 				s.loading, s.err = true, ""
+				if style.Plain() {
+					return s, s.loadOpt(true)
+				}
 				return s, tea.Batch(s.spinner.Tick, s.loadOpt(true))
 			}
 		case "up", "k":
@@ -249,10 +255,10 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 		state = "refresh failed: " + safe(s.err) + " | " + state + " (r retry)"
 	}
 	lines = append(lines, style.Subtitle.Render(state), "")
-	lines = append(lines, style.SectionHeader.Render("Org settings"),
+	lines = append(lines, mfaHeader.Render("Org settings"),
 		fmt.Sprintf("  %-42s %s", "Require MFA for administrators", onOff(d.RequireAdminMFA)),
 		fmt.Sprintf("  %-42s %s", "Password reset without MFA enrollment", onOff(d.AllowUnenrolledPWR)),
-		"", style.SectionHeader.Render("User enrollment"))
+		"", mfaHeader.Render("User enrollment"))
 	overall := fmt.Sprintf("%d of %d users enrolled", d.Enrolled, d.TotalUsers)
 	if d.Enrolled == d.TotalUsers && d.TotalUsers > 0 {
 		lines = append(lines, "  "+style.Success.Render(overall))
@@ -267,13 +273,17 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 		lines = append(lines, fmt.Sprintf("  %-42s %d/%d", f.Label, d.FactorCounts[f.Key], d.TotalUsers))
 	}
 	if len(d.NotEnrolled) > 0 {
-		lines = append(lines, "", style.SectionHeader.Render(fmt.Sprintf("Not enrolled (%d)", len(d.NotEnrolled))))
+		lines = append(lines, "", mfaHeader.Render(fmt.Sprintf("Not enrolled (%d)", len(d.NotEnrolled))))
 		for _, name := range d.NotEnrolled {
 			lines = append(lines, "  "+safe(name))
 		}
 	}
 	return lines
 }
+
+// mfaHeader is a one-line section header (style.SectionHeader draws a rule and
+// a margin: several lines, and box-drawing characters in plain mode).
+var mfaHeader = lipgloss.NewStyle().Bold(true).Foreground(style.ColorPrimary)
 
 const mfaNote = "Factor configuration (TOTP/WebAuthn/Push settings) is Admin Portal-only — no public API. Duo lives under Access → Duo Security."
 
@@ -317,7 +327,11 @@ func (s *MFAOverviewScreen) View() string {
 	var b strings.Builder
 	switch {
 	case !s.have && s.loading:
-		fmt.Fprintln(&b, fit(s.spinner.View()+" Aggregating MFA posture (org settings + user enrollment)...", w))
+		busy := "Aggregating MFA posture (org settings + user enrollment)..."
+		if !style.Plain() {
+			busy = s.spinner.View() + " " + busy
+		}
+		fmt.Fprintln(&b, fit(busy, w))
 		return b.String()
 	case !s.have:
 		fmt.Fprintln(&b, lipgloss.NewStyle().Width(w).Render(style.Error.Render("Error: "+safe(s.err))))
