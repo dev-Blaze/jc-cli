@@ -1018,3 +1018,194 @@ func TestUXBindingsEngineFlagsDefects(t *testing.T) {
 		t.Fatalf("engine findings = %v, want exactly p=PHANTOM and s=SHADOW", got)
 	}
 }
+
+func uxbCaseNamed(t *testing.T, name string) uxbCase {
+	t.Helper()
+	for _, c := range uxbCases() {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("no fixture case %q", name)
+	return uxbCase{}
+}
+
+func uxbAdvKeys(r *uxbRig) map[string]string {
+	out := map[string]string{}
+	for _, b := range uxbAdvertised(r.top()) {
+		for _, k := range b.Key.Keys() {
+			out[k] = b.Key.Help().Desc
+		}
+	}
+	return out
+}
+
+// TestUXBindingsNoPhantomActions: states that cannot act must not offer the
+// action. Empty, errored, read_only, picker and modal states each name keys that
+// may not be advertised (a hint for them would be a promise nothing keeps), and
+// modal states may advertise only their own keys.
+func TestUXBindingsNoPhantomActions(t *testing.T) {
+	notAdvertised := map[string][]string{
+		"list empty":              {"enter", "y", "ctrl+e", "space", "A", "a", "V"},
+		"list error":              {"enter", "y", "ctrl+e", "space", "A", "V"},
+		"list read_only":          {"n"},
+		"detail read_only":        {"e", "D", "A"},
+		"detail error":            {"D", "e", "ctrl+e", "tab", "A"},
+		"list picker":             {"space", "V", "A", "ctrl+e", "n", "b"},
+		"form create read_only":   {"ctrl+s"},
+		"registry form read_only": {"ctrl+s"},
+		"oma form read_only":      {"ctrl+s"},
+	}
+	for name, keys := range notAdvertised {
+		name, keys := name, keys
+		t.Run("absent/"+name, func(t *testing.T) {
+			c := uxbCaseNamed(t, name)
+			for _, w := range [][2]int{{80, 24}, {100, 30}} {
+				r := c.Build(newUXEnv(t), w[0], w[1], nil)
+				adv := uxbAdvKeys(r)
+				for _, k := range keys {
+					if d, ok := adv[k]; ok {
+						t.Errorf("%s @%dx%d advertises %q (%s) where it cannot act", name, w[0], w[1], k, d)
+					}
+				}
+			}
+		})
+	}
+	only := map[string][]string{
+		"detail delete typing":  {"enter", "esc"},
+		"list export prompt":    {"j", "c", "J", "esc"},
+		"detail export prompt":  {"j", "J", "esc"},
+		"list filter typing":    {"enter", "esc", "tab", "backspace"},
+		"home filter typing":    {"enter", "esc"},
+		"list batch chooser":    {"enter", "esc", "j", "k", "up", "down"},
+		"list batch typing":     {"enter", "esc"},
+		"form discard question": {"y", "n", "esc"},
+	}
+	for name, allowed := range only {
+		name, allowed := name, allowed
+		t.Run("modal/"+name, func(t *testing.T) {
+			r := uxbCaseNamed(t, name).Build(newUXEnv(t), 100, 30, nil)
+			ok := map[string]bool{}
+			for _, k := range allowed {
+				ok[k] = true
+			}
+			for k, d := range uxbAdvKeys(r) {
+				if !ok[k] {
+					t.Errorf("%s advertises %q (%s); a modal owns the keyboard and may advertise only %v", name, k, d, allowed)
+				}
+			}
+			// Shell globals vanish under a modal: nothing but the screen's own keys and F1.
+			foot := uxFooter(r.d.View())
+			for _, g := range []string{"q:quit", "ctrl+o:back", "H:home", "f2:dashboard", ":palette"} {
+				if strings.Contains(foot, g) {
+					t.Errorf("%s: footer still offers shell key %q under a modal: %q", name, g, foot)
+				}
+			}
+		})
+	}
+}
+
+// TestUXBindingsMigrationAliases drives every entry of tui.KeyMigrationAliases
+// plus the old export key through real fixtures: the new action runs (or, for
+// the old delete key, nothing but a lesson happens), the migration flash is
+// visible in the rendered frame, and nothing is written.
+func TestUXBindingsMigrationAliases(t *testing.T) {
+	type check struct {
+		alias    tui.KeyAlias
+		caseName string
+		visible  string // text that must be visible after settling
+		want     func(r *uxbRig, before, after uxbSnap) string
+	}
+	checks := []check{
+		{tui.KeyMigrationAliases[0], "list loaded", "Copy ID moved to y", func(r *uxbRig, b, a uxbSnap) string {
+			if a.clip != b.clip+1 || a.depth != b.depth {
+				return "alias c must only copy the ID"
+			}
+			return ""
+		}},
+		{tui.KeyMigrationAliases[0], "detail fields", "Copy ID moved to y", func(r *uxbRig, b, a uxbSnap) string {
+			if a.clip != b.clip+1 || a.depth != b.depth {
+				return "alias c must only copy the ID"
+			}
+			return ""
+		}},
+		{tui.KeyMigrationAliases[1], "detail fields", "Edit moved to e", func(r *uxbRig, b, a uxbSnap) string {
+			if a.depth != b.depth+1 || a.top != "FormScreen" {
+				return "alias E must open the edit form, top is " + a.top
+			}
+			return ""
+		}},
+		{tui.KeyMigrationAliases[2], "home grid", "Dashboard moved to F2", func(r *uxbRig, b, a uxbSnap) string {
+			if a.top != "DashboardScreen" {
+				return "alias d on Home must open the dashboard, top is " + a.top
+			}
+			return ""
+		}},
+		{tui.KeyMigrationAliases[3], "dashboard loaded", "Settings moved to ,", func(r *uxbRig, b, a uxbSnap) string {
+			if a.top != "DashboardConfigScreen" {
+				return "alias c on the dashboard must open settings, top is " + a.top
+			}
+			return ""
+		}},
+		{tui.KeyMigrationAliases[4], "detail fields", "Delete moved to D", func(r *uxbRig, b, a uxbSnap) string {
+			if a.depth != b.depth || a.top != b.top || strings.Contains(strings.ToLower(a.view), "type user01") {
+				return "old delete key d must only teach D; it opened " + a.top
+			}
+			return ""
+		}},
+	}
+	covered := map[string]bool{}
+	for _, ck := range checks {
+		ck := ck
+		covered[ck.alias.From+"|"+ck.alias.Context] = true
+		t.Run(ck.alias.From+" "+ck.caseName, func(t *testing.T) {
+			e := newUXEnv(t)
+			c := uxbCaseNamed(t, ck.caseName)
+			for _, color := range []bool{false, true} {
+				run := func() {
+					r := c.Build(e, 100, 30, nil)
+					r.d.Settle()
+					before := r.snap()
+					r.d.Key(ck.alias.From)
+					r.d.Settle()
+					after := r.snap()
+					if msg := ck.want(r, before, after); msg != "" {
+						t.Errorf("color=%v: %s", color, msg)
+					}
+					if !strings.Contains(after.view, ck.visible) {
+						t.Errorf("color=%v: migration flash %q is not visible after %q:\n%s", color, ck.visible, ck.alias.From, after.view)
+					}
+					if wr := uxbWrites(after.added(before)); len(wr) > 0 {
+						t.Errorf("color=%v: alias wrote to the tenant: %v", color, wr)
+					}
+				}
+				if color {
+					uxbColor(t, run)
+				} else {
+					run()
+				}
+			}
+		})
+	}
+	for _, a := range tui.KeyMigrationAliases {
+		if !covered[a.From+"|"+a.Context] {
+			t.Errorf("migration alias %+v has no check here: add one before shipping it", a)
+		}
+	}
+	// The old export key only teaches ctrl+e where e is not edit.
+	t.Run("e is not export", func(t *testing.T) {
+		e := newUXEnv(t)
+		r := uxbCaseNamed(t, "list loaded").Build(e, 100, 30, nil)
+		r.d.Settle()
+		before := r.snap()
+		r.d.Key("e")
+		r.d.Settle()
+		after := r.snap()
+		if after.dl != before.dl || strings.Contains(strings.ToLower(after.view), "json clipboard") {
+			t.Fatalf("e still exports:\n%s", after.view)
+		}
+		if !strings.Contains(after.view, "Export moved to ctrl+e") {
+			t.Errorf("e on a list did not teach ctrl+e:\n%s", after.view)
+		}
+	})
+}

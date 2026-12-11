@@ -340,6 +340,27 @@ func uxNoKeys(c uxbCase) uxbCase {
 	return c
 }
 
+// uxbBorrowed mounts the action-provider detail fixture of T-4.7 (a registry
+// with fake wire ops behind the session). It cannot take the mutation wrapper.
+func uxbBorrowed(name, typ string, setup func(*uxDriver)) uxbCase {
+	return uxbCase{Name: name, Screen: typ, Build: func(e *uxEnv, w, h int, _ uxbWrap) *uxbRig {
+		te := t47MountOn(e.t, e, w, h)
+		r := &uxbRig{e: e, d: te.d, app: te.d.app, depth: 2}
+		te.d.app.ObserveNavigation(func(ev tui.NavEvent) {
+			switch ev.Kind {
+			case tui.NavPush:
+				r.depth++
+			case tui.NavPop:
+				r.depth--
+			}
+		})
+		if setup != nil {
+			setup(te.d)
+		}
+		return r
+	}}
+}
+
 func uxbKeys(keys ...string) func(*uxDriver) {
 	return func(d *uxDriver) {
 		for _, k := range keys {
@@ -491,6 +512,16 @@ func uxbCases() []uxbCase {
 			c.Confirm = true
 			return c
 		}(),
+
+		uxbOwn("list batch review", "ListScreen", rw, false, list, uxbKeys("space", "A", "enter")),
+		uxbOwn("list batch typing", "ListScreen", rw, false, list, uxbSeq(uxbKeys("space", "A", "enter"), uxbType("user01"))),
+		func() uxbCase {
+			c := uxbOwn("list batch armed", "ListScreen", rw, false, list, uxbSeq(uxbKeys("space", "A", "enter"), uxbType("user01"), uxbKeys("enter")))
+			c.Confirm = true
+			return c
+		}(),
+		uxbBorrowed("detail actions chooser", "DetailScreen", uxbKeys("A")),
+		uxbBorrowed("detail actions armed", "DetailScreen", uxbKeys("A", "enter")),
 
 		// ---- generic form ----
 		uxbOwn("form create text", "FormScreen", rw, false, form("create", nil), nil),
