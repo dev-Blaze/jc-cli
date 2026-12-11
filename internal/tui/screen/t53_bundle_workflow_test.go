@@ -324,7 +324,7 @@ func TestT53WorkflowDirtyBusyAndLeaveGuard(t *testing.T) {
 	app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	app.Update(tui.PushScreenMsg{Screen: s})
 	s.stage = wfAuthorStageFill
-	for _, k := range []string{"ctrl+o", "H"} { // q quits by design: only a write in flight refuses it
+	for _, k := range []string{"ctrl+o", "H", "q"} { // q is refused with a draft too; ctrl+c stays the hard quit
 		_, c := app.Update(guardKey(k))
 		if c != nil {
 			if _, quit := c().(tea.QuitMsg); quit {
