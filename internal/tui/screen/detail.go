@@ -629,7 +629,7 @@ func (d *DetailScreen) confirmBindings() []binding.Binding {
 	esc := adv(groupAct, 80, "esc", "cancel", []string{"esc"}, fwd(tea.KeyMsg{Type: tea.KeyEsc}), nil)
 	if d.typing() {
 		return []binding.Binding{
-			adv(groupAct, 90, "enter", "check name", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), nil),
+			adv(groupAct, 90, "enter", "check name", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), d.confirm.HasInput),
 			esc,
 		}
 	}

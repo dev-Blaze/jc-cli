@@ -55,6 +55,9 @@ func (c *Confirm) Phase() Phase {
 	return PhaseArmed
 }
 
+// HasInput reports typed phrase text, so enter is only worth offering once there is something to check.
+func (c *Confirm) HasInput() bool { return c.input != "" }
+
 func (c *Confirm) Confirming() bool          { return c.active }
 func (c *Confirm) SetSize(width, height int) { c.width = width; c.height = height }
 func (c *Confirm) Invalidate() {

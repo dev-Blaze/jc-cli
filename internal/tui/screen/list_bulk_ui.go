@@ -23,7 +23,7 @@ func (l *ListScreen) bulkBindings() []binding.Binding {
 		fwd := func(k tea.KeyMsg) func() tea.Cmd { return func() tea.Cmd { return l.bulkConfirmKey(k) } }
 		esc := adv(groupAct, 80, "esc", "cancel", []string{"esc"}, fwd(tea.KeyMsg{Type: tea.KeyEsc}), nil)
 		if st.confirm != nil && st.confirm.Phase() == component.PhaseTyping {
-			return []binding.Binding{adv(groupAct, 90, "enter", "check phrase", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), nil), esc}
+			return []binding.Binding{adv(groupAct, 90, "enter", "check phrase", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), st.confirm.HasInput), esc}
 		}
 		return []binding.Binding{
 			adv(groupAct, 90, "y", "confirm batch", []string{"y"}, fwd(keyRune('y')), nil),
