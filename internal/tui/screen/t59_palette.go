@@ -150,10 +150,18 @@ func (p *PaletteOverlay) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.palette.Loading = false
-		p.palette.Err = m.Err
-		items := make([]component.PaletteItem[paletteChoice], 0, len(m.Results))
+		p.palette.Err = nil
+		items := make([]component.PaletteItem[paletteChoice], 0, len(m.Results)+1)
 		for _, r := range m.Results {
 			items = append(items, component.PaletteItem[paletteChoice]{Label: r.Destination.Label, Detail: r.ResourceLabel, Value: paletteChoice{destination: r.Destination}})
+		}
+		if m.Err != nil {
+			if len(items) == 0 {
+				p.palette.Err = m.Err
+			} else {
+				// One resource failing must not hide the others' matches.
+				items = append(items, component.PaletteItem[paletteChoice]{Label: "Some searches failed: " + safe(m.Err.Error()), Detail: "Notice", Value: paletteChoice{notice: true}})
+			}
 		}
 		p.palette.SetItems(items)
 		return p, nil
