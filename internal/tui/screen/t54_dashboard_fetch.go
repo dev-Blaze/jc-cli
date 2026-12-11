@@ -219,9 +219,9 @@ func (d *DashboardScreen) projJob(key, entryKey string, q listQuery, cap int, re
 	}
 	src := dashSource(d.fetcher, e, q)
 	pk := fetch.PageKey{Kind: "dash", Resource: e.Key, Query: q.identity(), Order: fmt.Sprintf("cap=%d", cap)}
-	first := src.key("")
+	first, f := src.key(""), d.fetcher
 	load := func(ctx context.Context) (fetch.PageResult, error) {
-		return dashCollect(ctx, d.fetcher, first, src.load, cap, refresh)
+		return dashCollect(ctx, f, first, src.load, cap, refresh)
 	}
 	return d.pageJob(key, pk, load, refresh)
 }
