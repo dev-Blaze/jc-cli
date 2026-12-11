@@ -144,7 +144,7 @@ func t57Following(t *testing.T, dest *InsightsScopeSpec, n int) *t57Rig {
 	var r *t57Rig
 	user, system := "alice", ""
 	if dest != nil {
-		user, system = dest.User, dest.System
+		user, system = dest.User, dest.Device
 		r = newT57Rig(t, t57Dest(t, *dest))
 	} else {
 		r = newT57Rig(t, nil)
@@ -244,8 +244,8 @@ func TestT57FollowRepeatedPagesDedupeAndMarkNewRows(t *testing.T) {
 
 func TestT57FollowSameScopeOnEveryPoll(t *testing.T) {
 	for name, sc := range map[string]InsightsScopeSpec{
-		"user":   {User: "alice", Service: "sso", Event: "user_login"},
-		"device": {System: "sys-7"},
+		"user":   {User: "alice", Service: "sso"},
+		"device": {Device: "sys-7"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := t57Following(t, &sc, 10)

@@ -135,8 +135,8 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 }
 
 // NewInsightsFormScreenForDestination opens the form with a destination's
-// InsightsScopeSpec applied: the object (user or device) is fixed, and the service,
-// time range and event type are prefilled. A valid scope runs at once so the
+// InsightsScope (see insights_scope.go) applied: the object (user or device) is fixed, and the service
+// and time preset are prefilled. A valid scope runs at once so the
 // events are on screen; one that does not parse runs nothing.
 func NewInsightsFormScreenForDestination(entry tui.ResourceEntry, dest session.Destination) *InsightsFormScreen {
 	f := NewInsightsFormScreen(entry)
@@ -145,7 +145,7 @@ func NewInsightsFormScreenForDestination(entry tui.ResourceEntry, dest session.D
 }
 
 func (f *InsightsFormScreen) applyScope(raw string) {
-	sc, err := ParseInsightsScopeSpec(raw)
+	sc, err := ParseInsightsScope(raw)
 	if err != nil {
 		f.scopeErr = err.Error()
 		return
@@ -161,17 +161,12 @@ func (f *InsightsFormScreen) applyScope(raw string) {
 		}
 	}
 	if sc.Last != "" {
-		f.timeRangeIdx = len(insightsTimeRangePresets)
 		for i, p := range insightsTimeRangePresets {
 			if p == sc.Last {
 				f.timeRangeIdx = i
 			}
 		}
-		if f.custom() {
-			f.fromInput.SetValue(sc.Last)
-		}
 	}
-	f.eventType.SetValue(sc.Event)
 }
 
 // insightsDefaultFields are the default columns for insights results.
@@ -490,11 +485,8 @@ func (f *InsightsFormScreen) buildSpec() (insightsSpec, []string) {
 	if len(errs) > 0 {
 		return insightsSpec{}, errs
 	}
-	obj := InsightsScopeSpec{User: f.scope.User, System: f.scope.System}
-	filter := obj.filter()
-	if ev != "" {
-		filter["event_type"] = ev
-	}
+	obj := InsightsScopeSpec{User: f.scope.User, Device: f.scope.Device}
+	filter := insightsFilter(obj, ev)
 	spec := insightsSpec{service: api.ValidInsightsServices[f.serviceIdx], window: w, filter: filter, scope: obj}
 	if err := spec.check(); err != nil {
 		return insightsSpec{}, []string{err.Error()}

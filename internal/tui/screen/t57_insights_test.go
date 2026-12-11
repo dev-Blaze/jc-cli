@@ -11,61 +11,70 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestT57InsightsScopeRoundTrip(t *testing.T) {
-	in := InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d", Event: "sso_auth_failed"}
-	enc, err := EncodeInsightsScopeSpec(in)
-	if err != nil {
-		t.Fatal(err)
+func TestT57InsightsScopeTable(t *testing.T) {
+	ok := map[string]InsightsScopeSpec{
+		"":                               {},
+		"  ":                             {},
+		"user=alice":                     {User: "alice"},
+		"device=5f00abc":                 {Device: "5f00abc"},
+		"service=sso;last=24h":           {Service: "sso", Last: "24h"},
+		"last=7d;user=alice;service=all": {User: "alice", Service: "all", Last: "7d"},
+		"user=a%40b.com":                 {User: "a@b.com"},
+		"user=a%3Bb%3Dc%25;last=1h":      {User: "a;b=c%", Last: "1h"},
+		"user=al+ice":                    {User: "al ice"},
+		"user=alice;":                    {User: "alice"},
 	}
-	got, err := ParseInsightsScopeSpec(enc)
-	if err != nil || got != in {
-		t.Fatalf("round trip: %+v, %v", got, err)
-	}
-	// Aliases and the separator forms a producer may use.
-	for raw, want := range map[string]InsightsScopeSpec{
-		"username:bob":                      {User: "bob"},
-		"initiated_by.username=bob":         {User: "bob"},
-		"device:abc123":                     {System: "abc123"},
-		"system.id:abc123\nlast:2024-01-15": {System: "abc123", Last: "2024-01-15"},
-		"user:a:b":                          {User: "a:b"},
-		"  ":                                {},
-		"":                                  {},
-	} {
-		got, err := ParseInsightsScopeSpec(raw)
+	for raw, want := range ok {
+		got, err := ParseInsightsScope(raw)
 		if err != nil || got != want {
-			t.Errorf("ParseInsightsScopeSpec(%q) = %+v, %v; want %+v", raw, got, err, want)
+			t.Errorf("ParseInsightsScope(%q) = %+v, %v; want %+v", raw, got, err, want)
 		}
 	}
-}
-
-func TestT57InsightsScopeErrorsAggregate(t *testing.T) {
-	_, err := ParseInsightsScopeSpec("user:\nbogus:1\nservice:nope\nlast:yesterday\nuser:x\nuser:y\njustaword")
-	if err == nil {
-		t.Fatal("expected an error")
+	bad := map[string]string{
+		"bogus=1":                          "unknown scope key",
+		"user":                             "not key=value",
+		"user=":                            "user has no value",
+		"user=a;user=b":                    "given twice",
+		"user=a;device=b":                  "choose user or device",
+		"service=nope":                     "invalid service",
+		"service=sso,ldap":                 "invalid service",
+		"last=3h":                          "invalid time preset",
+		"last=2024-05-01":                  "invalid time preset",
+		"user=a%ZZ":                        "not valid URL escaping",
+		"user=a%1Bb":                       "control or invisible",
+		"user=%E2%80%AEx":                  "control or invisible",
+		"user=" + strings.Repeat("x", 300): "too long",
 	}
-	for _, want := range []string{"user has no value", "unknown scope key", "invalid service", "invalid time format", "given twice", "not key:value"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error lacks %q: %v", want, err)
+	for raw, want := range bad {
+		if got, err := ParseInsightsScope(raw); err == nil || !strings.Contains(err.Error(), want) || !got.Empty() {
+			t.Errorf("ParseInsightsScope(%q) = %+v, %v; want error containing %q", raw, got, err, want)
 		}
 	}
-	if _, err := ParseInsightsScopeSpec("service:sso,ldap"); err == nil || !strings.Contains(err.Error(), "choose one service") {
-		t.Errorf("several services must be refused: %v", err)
+	// Every problem is reported at once.
+	_, err := ParseInsightsScope("bogus=1;service=nope;last=3h;user=a;device=b")
+	for _, want := range []string{"unknown scope key", "invalid service", "invalid time preset", "choose user or device"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("aggregate error lacks %q: %v", want, err)
+		}
 	}
-	if _, err := ParseInsightsScopeSpec("user:al\x1b[31mice"); err == nil {
-		t.Error("control characters in a value must be refused")
+	// Encode round-trips, escapes, and is stable.
+	for _, in := range []InsightsScopeSpec{{}, {User: "a;b=c d%é"}, {Device: "x", Service: "sso", Last: "30d"}, {User: "u", Service: "ldap", Last: "6h"}} {
+		enc := EncodeInsightsScope(in)
+		if strings.Contains(strings.SplitN(enc, "=", 2)[0], ";") {
+			t.Errorf("bad encoding %q", enc)
+		}
+		if got, err := ParseInsightsScope(enc); err != nil || got != in {
+			t.Errorf("round trip %+v -> %q -> %+v, %v", in, enc, got, err)
+		}
 	}
-	if _, err := EncodeInsightsScopeSpec(InsightsScopeSpec{User: "a\nb"}); err == nil {
-		t.Error("a value that does not survive encoding must be refused at the producer")
+	if got := EncodeInsightsScope(InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d"}); got != "user=alice;service=sso;last=7d" {
+		t.Errorf("encoding = %q", got)
 	}
 }
 
 func t57Dest(t *testing.T, s InsightsScopeSpec) *session.Destination {
 	t.Helper()
-	enc, err := EncodeInsightsScopeSpec(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &session.Destination{Resource: "insights", InsightsScope: enc}
+	return &session.Destination{Resource: "insights", InsightsScope: EncodeInsightsScope(s)}
 }
 
 func t57Terms(t *testing.T, q t57Req) map[string]any {
@@ -86,7 +95,7 @@ func t57Terms(t *testing.T, q t57Req) map[string]any {
 }
 
 func TestT57InsightsDestinationUserScopeRunsFiltered(t *testing.T) {
-	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d", Event: "user_login"}))
+	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d"}))
 	r.srv.add(t57Events(5, t57Base.Add(-time.Hour), time.Minute, "alice", "")...)
 	r.srv.add(t57Events(5, t57Base.Add(-time.Hour), time.Minute, "mallory", "")...)
 
@@ -100,7 +109,7 @@ func TestT57InsightsDestinationUserScopeRunsFiltered(t *testing.T) {
 		t.Fatalf("want 1 query, got %d", len(qs))
 	}
 	terms := t57Terms(t, qs[0])
-	if terms["initiated_by.username"] != "alice" || terms["event_type"] != "user_login" || len(terms) != 2 {
+	if terms["initiated_by.username"] != "alice" || len(terms) != 1 {
 		t.Errorf("search terms = %v", terms)
 	}
 	if got := fmt.Sprint(qs[0].Body["service"]); got != "[sso]" {
@@ -113,7 +122,7 @@ func TestT57InsightsDestinationUserScopeRunsFiltered(t *testing.T) {
 		t.Fatalf("rows = %d, want only alice's 5", len(r.f.table.Rows))
 	}
 	v := r.view()
-	for _, want := range []string{"Scope: user alice (initiated_by.username)", "Service: sso", "Event: user_login", "5 events, all that match"} {
+	for _, want := range []string{"Scope: user alice (initiated_by.username)", "Service: sso", "5 events, all that match"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("view lacks %q:\n%s", want, v)
 		}
@@ -124,7 +133,7 @@ func TestT57InsightsDestinationUserScopeRunsFiltered(t *testing.T) {
 }
 
 func TestT57InsightsDestinationDeviceScope(t *testing.T) {
-	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{System: "sys-42"}))
+	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{Device: "sys-42"}))
 	r.srv.add(t57Events(3, t57Base.Add(-time.Hour), time.Minute, "a", "sys-42")...)
 	r.srv.add(t57Events(3, t57Base.Add(-time.Hour), time.Minute, "a", "sys-99")...)
 	r.run(r.f.Init())
@@ -138,26 +147,21 @@ func TestT57InsightsDestinationDeviceScope(t *testing.T) {
 }
 
 func TestT57InsightsDestinationPrefillsForm(t *testing.T) {
-	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice", Service: "ldap", Last: "6h", Event: "ldap_bind"}))
-	if api.ValidInsightsServices[r.f.serviceIdx] != "ldap" || insightsTimeRangePresets[r.f.timeRangeIdx] != "6h" || r.f.eventType.Value() != "ldap_bind" {
-		t.Fatalf("not prefilled: service %d time %d event %q", r.f.serviceIdx, r.f.timeRangeIdx, r.f.eventType.Value())
+	r := newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice", Service: "ldap", Last: "6h"}))
+	if api.ValidInsightsServices[r.f.serviceIdx] != "ldap" || insightsTimeRangePresets[r.f.timeRangeIdx] != "6h" {
+		t.Fatalf("not prefilled: service %d time %d", r.f.serviceIdx, r.f.timeRangeIdx)
 	}
 	r.f.submitted = false // look at the form the scope prefilled
 	v := r.view()
-	for _, want := range []string{"Scope: user alice (initiated_by.username) (fixed)", "< ldap >", "< 6h >", "ldap_bind"} {
+	for _, want := range []string{"Scope: user alice (initiated_by.username) (fixed)", "< ldap >", "< 6h >"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("form lacks %q:\n%s", want, v)
 		}
 	}
-	// A time that is not a preset becomes a custom range, prefilled.
-	r = newT57Rig(t, t57Dest(t, InsightsScopeSpec{User: "alice", Last: "2024-05-01"}))
-	if !r.f.custom() || r.f.fromInput.Value() != "2024-05-01" {
-		t.Fatalf("custom range not prefilled: idx %d from %q", r.f.timeRangeIdx, r.f.fromInput.Value())
-	}
 }
 
 func TestT57InsightsBadScopeNeverRunsUnfiltered(t *testing.T) {
-	r := newT57Rig(t, &session.Destination{Resource: "insights", InsightsScope: "user:alice\nservice:nope"})
+	r := newT57Rig(t, &session.Destination{Resource: "insights", InsightsScope: "user=alice;service=nope"})
 	r.srv.add(t57Events(5, t57Base.Add(-time.Hour), time.Minute, "alice", "")...)
 	if r.f.runOnce {
 		t.Fatal("a bad scope must not run on start")
@@ -183,7 +187,7 @@ func TestT57InsightsSpecRefusesMissingObjectScope(t *testing.T) {
 	if spec.check() == nil {
 		t.Fatal("a user scope with no filter must be refused")
 	}
-	spec = insightsSpec{service: "all", filter: map[string]any{insightsSystemField: "x"}, scope: InsightsScopeSpec{System: "x"}}
+	spec = insightsSpec{service: "all", filter: map[string]any{insightsSystemField: "x"}, scope: InsightsScopeSpec{Device: "x"}}
 	if err := spec.check(); err != nil {
 		t.Fatal(err)
 	}
@@ -359,26 +363,11 @@ func TestT57InsightsResultsSanitizeTenantText(t *testing.T) {
 	}
 }
 
-// T-5.6 emits plain "user:<name>" / "device:<id>"; that must open a scoped query.
-func TestT57InsightsConsumesDetailEncoding(t *testing.T) {
-	if InsightsScope("user", "alice") != "user:alice" || InsightsScope("device", "s1") != "device:s1" {
-		t.Fatal("InsightsScope encoding changed")
-	}
-	if k, v, ok := ParseInsightsScope("device:s1\nservice:sso"); !ok || k != "device" || v != "s1" {
-		t.Errorf("ParseInsightsScope = %q %q %v", k, v, ok)
-	}
-	for _, bad := range []string{"", "user:", "group:x", "alice"} {
-		if _, _, ok := ParseInsightsScope(bad); ok {
-			t.Errorf("%q must not parse", bad)
-		}
-	}
-	enc, err := EncodeInsightsScopeSpec(InsightsScopeSpec{System: "s1", Service: "sso", Last: "7d"})
-	if err != nil || !strings.HasPrefix(enc, "device:s1\n") {
-		t.Fatalf("encoded %q %v", enc, err)
-	}
-	for scope, field := range map[string]string{"user:alice": insightsUserField, "device:sys-9": insightsSystemField} {
+func TestT57InsightsDestinationScopesFilterTheWire(t *testing.T) {
+	for scope, field := range map[string]string{"user=alice": insightsUserField, "device=sys-9": insightsSystemField} {
 		r := newT57Rig(t, &session.Destination{Resource: "insights", InsightsScope: scope})
 		r.srv.add(t57Events(2, t57Base.Add(-time.Minute), time.Second, "alice", "sys-9")...)
+		r.srv.add(t57Events(2, t57Base.Add(-time.Minute), time.Second, "bob", "sys-1")...)
 		r.run(r.f.Init())
 		if _, ok := t57Terms(t, r.queries()[0])[field]; !ok || len(r.f.table.Rows) != 2 {
 			t.Errorf("%s: field %s not filtered, rows %d", scope, field, len(r.f.table.Rows))

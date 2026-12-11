@@ -53,7 +53,7 @@ func t57States() []t36State {
 		}),
 		t57State("insights form event typing", 3, 5, nil, nil, func(d *uxDriver) { d.Key("j", "j"); d.Type("user_lo") }),
 		t57State("insights form event free text", 2, 5, nil, nil, func(d *uxDriver) { d.Key("j", "j"); d.Type("zzz_not_in_catalog") }),
-		t57State("insights form scope error", 3, 5, nil, &session.Destination{Resource: "insights", InsightsScope: "user:alice\nservice:nope"}, nil),
+		t57State("insights form scope error", 3, 5, nil, &session.Destination{Resource: "insights", InsightsScope: "user=alice;service=nope"}, nil),
 		t57State("insights loading", 1, 5, nil, nil, func(d *uxDriver) { d.Key("enter") }),
 		t57State("insights results", 5, 250, nil, nil, func(d *uxDriver) { d.Key("enter"); d.Settle() }),
 		t57State("insights results scoped", 5, 30, nil, scoped, nil),
@@ -74,11 +74,7 @@ func t57States() []t36State {
 }
 
 func t57Dest2(s InsightsScopeSpec) *session.Destination {
-	enc, err := EncodeInsightsScopeSpec(s)
-	if err != nil {
-		panic(err)
-	}
-	return &session.Destination{Resource: "insights", InsightsScope: enc}
+	return &session.Destination{Resource: "insights", InsightsScope: EncodeInsightsScope(s)}
 }
 
 // Every key an Insights or event state advertises must do something, at 80x24
