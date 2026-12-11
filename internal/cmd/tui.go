@@ -1,13 +1,23 @@
 package cmd
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
+	"github.com/TheJumpCloud/jc-cli/internal/api"
+	"github.com/TheJumpCloud/jc-cli/internal/config"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/safetext"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/screen"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 )
 
 func newTUICmd() *cobra.Command {
@@ -20,34 +30,233 @@ func newTUICmd() *cobra.Command {
 			// Resolve terminal capabilities before Bubble Tea starts reading stdin.
 			_ = lipgloss.ColorProfile()
 			_ = lipgloss.HasDarkBackground()
-			session := newTUISession()
-			// Supported writes for the detail screens; without this no action is offered.
-			installTUIActions(session)
-			// ... and the detail screen's A chooser reads them through this hook.
-			screen.DetailActions = screen.ActionsProvider
-			entries := tui.BuildRegistry()
-			home := screen.NewHomeScreen(entries)
-			app := tui.NewApp(home, session)
-			// :/ctrl+k palette overlay and session-scoped recents of every navigation.
-			// T-6.1: pass a screen.PaletteAction here to advertise the profile switcher.
-			screen.InstallPalette(app, entries, session, nil)
-			app.InstallGlobal(binding.Binding{Key: tui.ContractKeyMap.Dashboard, Group: "Global", Priority: 12, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
-				return func() tea.Msg { return tui.PushScreenMsg{Screen: screen.NewDashboardScreen()} }
-			}})
-
-			// Wire the recipe dispatcher so the Recipes screen can execute steps.
-			// Use newRootCmdForRecipeStep which resets persistent-Set viper keys
-			// between steps so -t in step N doesn't corrupt step N+1's output
-			// format (see comments on resetViperForRecipeStep in recipe.go).
-			screen.RecipeDispatcher = newTUIRecipeDispatcher(session)
-
-			p := tea.NewProgram(app, tuiProgramOptions()...)
-			// Register the program so the recipe-run goroutine can post
-			// completion messages back onto the update loop.
-			screen.RegisterTeaProgram(p)
-
-			_, err := p.Run()
-			return err
+			return runTUILoop(runTUIProgram)
 		},
 	}
+}
+
+// runTUIProgram runs one Bubble Tea program for app until it quits.
+func runTUIProgram(app *tui.App) error {
+	p := tea.NewProgram(app, tuiProgramOptions()...)
+	// Register the program so the recipe-run goroutine can post completion
+	// messages back onto the update loop.
+	screen.RegisterTeaProgram(p)
+	_, err := p.Run()
+	return err
+}
+
+// tuiSwitchTimeout bounds how long a profile switch waits for the old
+// session's requests to stop.
+var tuiSwitchTimeout = 3 * time.Second
+
+// Seams for the switch checks, replaced in tests so none reaches the keychain
+// or the network.
+var (
+	tuiResolveAuth = api.ResolveActiveAuth
+	tuiOrgProbe    = probeVisibleOrgs
+)
+
+// tuiLaunchPins is why this launch cannot change profile: settings that fix the
+// identity whatever the active profile is. They are read once, before the first
+// NewRootCmd (which rebinds the flags they come from).
+func tuiLaunchPins() []string {
+	pins := config.TUIProfilePins()
+	if over := api.CurrentHosts().Overridden; len(over) > 0 {
+		pins = append(pins, "host overrides are set ("+strings.Join(over, ", ")+")")
+	}
+	return pins
+}
+
+// runTUILoop runs sessions until the user quits. A profile switch ends one
+// session and starts the next from scratch: fresh session, caches, registry,
+// palette, recents and recipe runner. Nothing of the old session is reused, and
+// no viper key is written while a program is running: the switch happens
+// between programs, after the old session's work has been stopped.
+func runTUILoop(run func(*tui.App) error) error {
+	pins := tuiLaunchPins()
+	var undo func() // puts back the profile the TUI was launched with
+	defer func() {
+		if undo != nil {
+			undo()
+		}
+	}()
+	notice, writesBlocked := "", ""
+	for {
+		b := buildTUIApp(pins, notice, writesBlocked)
+		err := run(b.app)
+		b.close()
+		target, switching := b.app.SwitchRequest()
+		if err != nil || !switching {
+			return err
+		}
+		restore, err := config.SwitchTUIProfile(target)
+		if err != nil {
+			notice = "Profile not switched: " + safetext.Text(err.Error())
+			continue
+		}
+		blocked, err := verifyTUISwitch(target)
+		if err != nil {
+			restore()
+			notice = fmt.Sprintf("Profile %s not switched: %s", safetext.Text(target), safetext.Text(err.Error()))
+			continue
+		}
+		if undo == nil {
+			undo = restore
+		}
+		notice = "Switched to profile " + safetext.Text(target)
+		if blocked != "" {
+			notice += " (read-only: " + safetext.Text(blocked) + ")"
+		}
+		writesBlocked = blocked
+	}
+}
+
+// tuiBuild is one session's assembled shell.
+type tuiBuild struct {
+	app     *tui.App
+	session *session.Session
+	restore func() // screen-package hooks back to their startup values
+}
+
+// close ends the session: no more of its requests start, and the program-send
+// hook no longer reaches the finished program.
+func (b *tuiBuild) close() {
+	if g := b.session.Gate(); g != nil {
+		_ = g.Pause(tuiSwitchTimeout)
+	}
+	screen.RegisterTeaProgram(discardProgram{})
+	b.restore()
+}
+
+type discardProgram struct{}
+
+func (discardProgram) Send(tea.Msg) {}
+
+// buildTUIApp assembles a fresh session and App for the current configuration.
+func buildTUIApp(pins []string, notice, writesBlocked string) *tuiBuild {
+	sess := newTUISession(withWritesBlocked(writesBlocked))
+	// Supported writes for the detail screens; without this no action is offered.
+	installTUIActions(sess)
+	// ... and the detail screen's A chooser reads them through this hook.
+	screen.DetailActions = screen.ActionsProvider
+	restore := screen.GateClients(sess.Gate())
+	entries := tui.BuildRegistry()
+	home := screen.NewHomeScreen(entries)
+	app := tui.NewApp(home, sess)
+
+	app.SetSwitchHooks(tuiSwitchGuard(pins), func(profile string) error { return quiesceTUISession(sess, profile) })
+	switchAction, hasSwitch := screen.InstallProfileSwitch(app, func() screen.ProfileSwitchView { return tuiSwitchView(app, sess) })
+	var actions []screen.PaletteAction
+	if hasSwitch {
+		actions = append(actions, switchAction)
+	}
+	// :/ctrl+k palette overlay and session-scoped recents of every navigation.
+	screen.InstallPalette(app, entries, sess, nil, actions...)
+	app.InstallGlobal(binding.Binding{Key: tui.ContractKeyMap.Dashboard, Group: "Global", Priority: 12, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
+		return func() tea.Msg { return tui.PushScreenMsg{Screen: screen.NewDashboardScreen()} }
+	}})
+
+	// Wire the recipe dispatcher so the Recipes screen can execute steps. Each
+	// step is a child process pinned to this session, never a viper change.
+	screen.RecipeDispatcher = newTUIRecipeDispatcher(sess)
+
+	// T-6.2 seam: the integrator calls installTUITerminal(app) here, once per
+	// fresh App, before the program is created.
+	if notice != "" {
+		app.FlashOnStart(notice)
+	}
+	return &tuiBuild{app: app, session: sess, restore: restore}
+}
+
+// tuiSwitchGuard is why a switch cannot happen now beyond the shell's own
+// checks: a pinned identity, or a recipe whose write lease is still held (it
+// outlives its screen, so the shell cannot see it on the stack).
+func tuiSwitchGuard(pins []string) func() string {
+	return func() string {
+		if len(pins) > 0 {
+			return strings.Join(pins, "; ") + ". Relaunch without it to switch profiles"
+		}
+		if name, ok := screen.RecipeRunActive(); ok {
+			return fmt.Sprintf("recipe %q is still running; wait for it to finish", safetext.Text(name))
+		}
+		return ""
+	}
+}
+
+func tuiSwitchView(app *tui.App, sess *session.Session) screen.ProfileSwitchView {
+	v := screen.ProfileSwitchView{Region: sess.Hosts().Region + " (" + sess.Hosts().Source + "); the same for every profile", Blocked: app.SwitchBlocked}
+	for _, p := range config.TUIProfiles() {
+		v.Options = append(v.Options, screen.ProfileOption{Name: p.Name, OrgID: p.OrgID, Role: p.Role, Auth: p.AuthMethod, HasCredential: p.HasCredential, Current: p.Name == sess.Profile()})
+	}
+	return v
+}
+
+// quiesceTUISession runs at commit: it validates the target and then stops and
+// joins the session's tracked work. If that cannot be done the gate reopens and
+// the switch is refused, so the old identity keeps working.
+func quiesceTUISession(sess *session.Session, profile string) error {
+	info, ok := config.TUIProfile(profile)
+	switch {
+	case !ok:
+		return fmt.Errorf("profile %q does not exist", safetext.Text(profile))
+	case !info.HasCredential:
+		return fmt.Errorf("profile %q has no credential configured", safetext.Text(profile))
+	}
+	g := sess.Gate()
+	if g == nil {
+		return nil
+	}
+	if err := g.Pause(tuiSwitchTimeout); err != nil {
+		g.Resume()
+		return fmt.Errorf("running requests did not stop (%v); try again", err)
+	}
+	return nil
+}
+
+// verifyTUISwitch checks the already-selected profile before a session starts
+// on it. It fails when the profile has no usable credential. It returns a
+// non-empty reason when writes must stay blocked: with no org_id on the
+// profile, a key that sees several organizations cannot be attributed to one,
+// and one whose organizations cannot be listed is not verified.
+func verifyTUISwitch(profile string) (writesBlocked string, err error) {
+	r := tuiResolveAuth(api.Hint{})
+	if r.Source == "(unset)" || strings.Contains(r.Source, "unavailable") || strings.Contains(r.Source, "no client credentials") {
+		return "", fmt.Errorf("no usable credential (%s)", r.Source)
+	}
+	if config.ProfileRole(profile) != "" || config.OrgID() != "" {
+		return "", nil // read-only already, or the org is named explicitly
+	}
+	n, err := tuiOrgProbe()
+	switch {
+	case err != nil:
+		return "the organization could not be verified: " + err.Error(), nil
+	case n != 1:
+		return fmt.Sprintf("the credential sees %d organizations and the profile has no org_id", n), nil
+	}
+	return "", nil
+}
+
+// probeVisibleOrgs counts the organizations the active credential can see.
+func probeVisibleOrgs() (int, error) {
+	c, err := tuiV1Factory()
+	if err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	data, err := c.Get(ctx, "/organizations")
+	if err != nil {
+		return 0, err
+	}
+	var w struct {
+		Results []api.Organization `json:"results"`
+	}
+	if json.Unmarshal(data, &w) == nil && w.Results != nil {
+		return len(w.Results), nil
+	}
+	var one api.Organization
+	if json.Unmarshal(data, &one) == nil && one.ID != "" {
+		return 1, nil
+	}
+	return 0, fmt.Errorf("unrecognized /organizations response")
 }
