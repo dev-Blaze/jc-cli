@@ -132,6 +132,7 @@ func TestFormScreen_SubmitTransitionsToPreview(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsFormScreen(p)
+	s.SetSession(t51Session(""))
 	s.nameInput.SetValue("My Policy")
 	_, _ = s.submit()
 	if s.stage != mdmFormStagePreview {
@@ -224,6 +225,7 @@ func TestFormScreen_SubmitClearsStaleErrors(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsFormScreen(p)
+	s.SetSession(t51Session(""))
 	s.nameInput.SetValue("Test")
 	// First submit with bad value — error gets set.
 	s.advanceFocus(1)
@@ -291,6 +293,7 @@ func TestFormScreen_SubmitSurfacesAllErrorsAtOnce(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsFormScreen(p)
+	s.SetSession(t51Session(""))
 	s.nameInput.SetValue("Test")
 	// Find each field by name.
 	var nIdx, modeIdx int

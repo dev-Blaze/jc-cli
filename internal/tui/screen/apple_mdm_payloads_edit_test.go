@@ -167,6 +167,7 @@ func TestFormScreen_EditPreservesUnsupportedKeysFromOriginal(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsFormScreenForEdit(decoded)
+	s.SetSession(t51Session(""))
 	if s.editOriginalValues == nil {
 		t.Fatal("editOriginalValues should snapshot decoded.Values")
 	}

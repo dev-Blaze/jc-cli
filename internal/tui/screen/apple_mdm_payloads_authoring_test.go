@@ -37,6 +37,7 @@ func TestAuthoring_NameInput_EnterStartsEditor(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsAuthoringScreen(p)
+	s.SetSession(t51Session(""))
 	// Set a name + press Enter.
 	s.name.SetValue("My Test Policy")
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -76,6 +77,7 @@ func TestAuthoring_EmptyName_UsesSuggested(t *testing.T) {
 	}
 	p := apple_mdm.Payload{Type: "com.apple.security.firewall", Title: "Firewall"}
 	s := NewAppleMDMPayloadsAuthoringScreen(p)
+	s.SetSession(t51Session(""))
 	// Don't type anything; press Enter immediately.
 	_, _ = s.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if s.policyName == "" {
@@ -99,6 +101,7 @@ func TestAuthoring_EditorErrorRoutesToErrorsStage(t *testing.T) {
 	}
 	p := apple_mdm.Payload{Type: "com.example.test"}
 	s := NewAppleMDMPayloadsAuthoringScreen(p)
+	s.SetSession(t51Session(""))
 	s.name.SetValue("test")
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	msg := cmd() // executes editor
@@ -137,6 +140,7 @@ func TestAuthoring_RoundTripFromSkeletonToPreview(t *testing.T) {
 		},
 	}
 	s := NewAppleMDMPayloadsAuthoringScreen(p)
+	s.SetSession(t51Session(""))
 	s.name.SetValue("My Test")
 
 	// Enter → starts editor (stage transitions to editing).
@@ -179,6 +183,7 @@ func TestAuthoring_InvalidYAMLRoutesToErrors(t *testing.T) {
 
 	p := apple_mdm.Payload{Type: "com.example.test", Keys: []apple_mdm.Key{{Name: "X", Type: "string"}}}
 	s := NewAppleMDMPayloadsAuthoringScreen(p)
+	s.SetSession(t51Session(""))
 	s.name.SetValue("X")
 
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyEnter})

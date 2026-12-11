@@ -400,7 +400,7 @@ func guardMDMRig(t *testing.T, kind string) *guardRig {
 		r.plan = func() { s.submit() }
 		r.edit = func() { s.policyName = "changed after plan" }
 		r.cancel = func() { guardFire(s, "esc") }
-		r.confirm = func() tea.Cmd { return guardFire(s, "c") }
+		r.confirm = func() tea.Cmd { return guardFire(s, "y") } // the plan's shared confirmation: lowercase y
 		return r
 	case "apple-authoring":
 		s := NewAppleMDMPayloadsAuthoringScreen(apple_mdm.Payload{})
@@ -408,10 +408,10 @@ func guardMDMRig(t *testing.T, kind string) *guardRig {
 		r := screenRig(s, spy, 1, s.SetSession)
 		// The editor round-trip needs $EDITOR; enter the preview stage directly.
 		r.arm = func() { s.policyName = "policy"; s.mobileconfig = []byte("<plist/>") }
-		r.plan = func() { s.stage = authorStagePreview; s.writePlan = s.mdmAction() }
+		r.plan = func() { s.openPlan() }
 		r.edit = func() { s.policyName = "changed after plan" }
-		r.cancel = func() { guardFire(s, "esc"); r.popped = true }
-		r.confirm = func() tea.Cmd { return guardFire(s, "c") }
+		r.cancel = func() { guardFire(s, "esc") }
+		r.confirm = func() tea.Cmd { return guardFire(s, "y") }
 		return r
 	case "windows-oma":
 		s := NewWindowsMDMOMAURIFormScreen(draftWith(testCSPSettings()[0]))

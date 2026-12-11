@@ -2,25 +2,21 @@ package screen
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"go.yaml.in/yaml/v3"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
@@ -32,8 +28,9 @@ import (
 //  2. Edit the values YAML in $EDITOR.
 //  3. Validate; show errors and offer re-edit, or preview the
 //     emitted .mobileconfig.
-//  4. Create the JumpCloud Custom MDM Configuration Profile policy
-//     by POSTing through the same primitives as
+//  4. Review the plan (session.NewPlan, shared confirmation, lowercase y)
+//     and only then create the JumpCloud Custom MDM Configuration Profile
+//     policy through the same primitives as
 //     `jc apple-mdm payloads create-policy`.
 //
 // One screen with sub-stages (vs many screens with deep breadcrumbs)
@@ -52,6 +49,7 @@ const (
 	authorStageCreating                                 // POST in flight
 	authorStageSuccess                                  // showing new policy id
 	authorStageFailed                                   // create POST failed
+	authorStageDeclined                                 // the plan was cancelled; nothing was written
 )
 
 // applePolicyAuthorEditorMsg is sent when $EDITOR exits.
@@ -81,11 +79,8 @@ type applePolicyAuthorCreateMsg struct {
 // each step (skeleton → edited values → validated values →
 // emitted plist) builds on the previous.
 type AppleMDMPayloadsAuthoringScreen struct {
-	writeSession *session.Session
-	writePlan    session.Action
-	writeToken   *session.Authorization
-	writeError   string
-	payload      apple_mdm.Payload
+	sess    *session.Session
+	payload apple_mdm.Payload
 
 	stage applePolicyAuthorStage
 
@@ -101,12 +96,10 @@ type AppleMDMPayloadsAuthoringScreen struct {
 	values       map[string]any
 	mobileconfig []byte
 	validateErrs []string
+	errTop       int // first visible line of a long error list
 
-	// Stage 5: viewport scrolling the plist.
-	preview viewport.Model
-
-	// Stage 6: create-in-flight indicator.
-	spinner spinner.Model
+	// Stage 5: the plan under review (or the discard question).
+	review appleReview
 
 	// Stage 7/8: result.
 	policyID    string
@@ -114,7 +107,6 @@ type AppleMDMPayloadsAuthoringScreen struct {
 	createError string
 
 	width, height int
-	ready         bool
 }
 
 // newV2ClientForAuthoring is overridable for tests. Default mirrors
@@ -164,20 +156,13 @@ func resolveAppleAuthorEditor() string {
 // rest of the flow advances on its own.
 func NewAppleMDMPayloadsAuthoringScreen(p apple_mdm.Payload) *AppleMDMPayloadsAuthoringScreen {
 	ti := textinput.New()
+	ti.Prompt = ""
 	ti.Placeholder = "e.g. " + suggestPolicyName(p)
 	ti.CharLimit = 128
+	ti.Width = 40
 	ti.Focus()
 
-	sp := spinner.New()
-	sp.Spinner = spinner.Dot
-	sp.Style = style.Spinner
-
-	return &AppleMDMPayloadsAuthoringScreen{
-		payload: p,
-		stage:   authorStageName,
-		name:    ti,
-		spinner: sp,
-	}
+	return &AppleMDMPayloadsAuthoringScreen{payload: p, stage: authorStageName, name: ti, width: 80}
 }
 
 // suggestPolicyName turns a payloadtype into a default human-readable
@@ -191,30 +176,50 @@ func suggestPolicyName(p apple_mdm.Payload) string {
 }
 
 func (s *AppleMDMPayloadsAuthoringScreen) Title() string {
-	return "Create policy: " + s.payload.Type
+	return "Create policy: " + safe(s.payload.Type)
 }
+
+// SetSession attaches the session; it gates the editor hand-off and the final write.
+func (s *AppleMDMPayloadsAuthoringScreen) SetSession(v *session.Session) {
+	s.sess = v
+	s.review.close()
+}
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *AppleMDMPayloadsAuthoringScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 // TextInputActive is true while the policy-name input has focus so
 // the app-level Quit key doesn't intercept typed characters.
 func (s *AppleMDMPayloadsAuthoringScreen) TextInputActive() bool {
-	return s.stage == authorStageName
+	return s.stage == authorStageName && !s.review.open()
 }
 
-func (s *AppleMDMPayloadsAuthoringScreen) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink)
+// Dirty is true from the first editor hand-off until the policy is written (or
+// the work is abandoned): the edited values live only in this screen's temp file.
+func (s *AppleMDMPayloadsAuthoringScreen) Dirty() bool {
+	switch s.stage {
+	case authorStageEditing, authorStageValidating, authorStageErrors, authorStagePreview, authorStageCreating, authorStageDeclined:
+		return true
+	}
+	return false
 }
+
+// Busy is true while the create is in flight.
+func (s *AppleMDMPayloadsAuthoringScreen) Busy() bool { return s.stage == authorStageCreating }
+
+// Confirming reports the plan preview or the discard question, which owns the next key.
+func (s *AppleMDMPayloadsAuthoringScreen) Confirming() bool {
+	return s.stage == authorStagePreview || s.review.open()
+}
+
+func (s *AppleMDMPayloadsAuthoringScreen) Init() tea.Cmd { return textinput.Blink }
 
 func (s *AppleMDMPayloadsAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
-		if !s.ready {
-			s.preview = viewport.New(m.Width, m.Height-4)
-			s.ready = true
-		} else {
-			s.preview.Width = m.Width
-			s.preview.Height = m.Height - 4
-		}
+		s.name.Width = max(m.Width-6, 8)
+		s.review.size(m.Width, m.Height)
 		return s, nil
 
 	case applePolicyAuthorEditorMsg:
@@ -226,69 +231,92 @@ func (s *AppleMDMPayloadsAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cm
 	case applePolicyAuthorCreateMsg:
 		return s.handleCreateFinished(m)
 
-	case spinner.TickMsg:
-		if s.stage == authorStageCreating {
-			var cmd tea.Cmd
-			s.spinner, cmd = s.spinner.Update(m)
+	case tea.KeyMsg:
+		if s.review.open() {
+			return s, s.confirmKey(m)
+		}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
 			return s, cmd
 		}
-		return s, nil
-
-	case tea.KeyMsg:
-		return s.handleKey(m)
+		if s.stage == authorStageName {
+			var cmd tea.Cmd
+			s.name, cmd = s.name.Update(m)
+			return s, cmd
+		}
 	}
 	return s, nil
 }
 
-// handleKey routes per-stage keybinds. Esc is universally "go back"
-// except during the editor stage (we don't get keys then anyway).
-func (s *AppleMDMPayloadsAuthoringScreen) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch s.stage {
-	case authorStageName:
-		switch msg.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "enter":
-			return s.startEditor()
+// Bindings are the keys of the current stage; footer, help and dispatch share them.
+func (s *AppleMDMPayloadsAuthoringScreen) Bindings() []binding.Binding {
+	switch {
+	case s.review.open():
+		return s.review.bindings(s.confirmKey)
+	case s.stage == authorStageCreating:
+		return []binding.Binding{hid(teach("Saving, wait for it to finish"), nil, "esc")}
+	case s.stage == authorStageEditing || s.stage == authorStageValidating:
+		return []binding.Binding{hid(teach("Finish in the editor first"), nil, "esc")}
+	case s.stage == authorStageSuccess || s.stage == authorStageFailed:
+		return []binding.Binding{adv(groupNav, 90, "esc", "close", []string{"esc"}, s.cleanup, nil), hid(s.cleanup, nil, "enter")}
+	case s.stage == authorStagePreview: // a plan stage without its confirmation: decline it
+		return []binding.Binding{adv(groupNav, 90, "esc", "cancel", []string{"esc"}, func() tea.Cmd { s.stage = authorStageDeclined; return nil }, nil)}
+	case s.stage == authorStageName:
+		writeOK := func() bool { return appleWriteAvailable(s.sess, false) }
+		return []binding.Binding{
+			adv(groupAct, 100, "enter", "edit values", []string{"enter"}, s.startEditor, writeOK),
+			hid(func() tea.Cmd { return writeBlockedFlash(s.sess, "no authorizable CLI path to create a policy") }, func() bool { return !writeOK() }, "enter"),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, popCmd, nil),
+			hid(popCmd, nil, "ctrl+o"),
 		}
-		var cmd tea.Cmd
-		s.name, cmd = s.name.Update(msg)
-		return s, cmd
-
-	case authorStagePreview:
-		switch msg.String() {
-		case "esc":
-			return s.cleanupAndPop()
-		case "c":
-			return s.startCreate()
-		case "e":
-			return s.reopenEditor()
-		}
-		// Pass through to viewport for j/k/PgUp/PgDn etc.
-		var cmd tea.Cmd
-		s.preview, cmd = s.preview.Update(msg)
-		return s, cmd
-
-	case authorStageErrors:
-		switch msg.String() {
-		case "esc":
-			return s.cleanupAndPop()
-		case "e":
-			return s.reopenEditor()
-		}
-		return s, nil
-
-	case authorStageSuccess, authorStageFailed:
-		switch msg.String() {
-		case "esc", "enter":
-			return s.cleanupAndPop()
-		}
-		return s, nil
 	}
-	return s, nil
+	// Validation errors, or a declined plan: re-edit or leave.
+	long := func() bool { return s.stage == authorStageErrors && len(s.errorLines(s.width)) > max(s.height-3, 1) }
+	return []binding.Binding{
+		adv(groupAct, 100, "e", "re-edit", []string{"e"}, s.reopenEditor, func() bool { return s.tmpFile != "" }),
+		adv(groupNav, 70, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { s.errTop = min(s.errTop+1, len(s.errorLines(s.width))-1); return nil }, long),
+		hid(func() tea.Cmd { s.errTop = max(s.errTop-1, 0); return nil }, long, "k", "up"),
+		adv(groupNav, 50, "esc", "leave", []string{"esc"}, s.leave, nil),
+		hid(s.leave, nil, "ctrl+o"),
+	}
 }
 
-func (s *AppleMDMPayloadsAuthoringScreen) startEditor() (tea.Model, tea.Cmd) {
+// leave goes back, asking first: the authored values would be lost.
+func (s *AppleMDMPayloadsAuthoringScreen) leave() tea.Cmd {
+	if !s.Dirty() {
+		return s.cleanup()
+	}
+	s.review.discard("Discard the values you authored?", s.cleanup, s.width, s.height)
+	return nil
+}
+
+// cleanup removes the temp dir then pops the screen.
+func (s *AppleMDMPayloadsAuthoringScreen) cleanup() tea.Cmd {
+	s.Dispose()
+	return popCmd()
+}
+
+// confirmKey feeds a key to the open confirmation and acts on its outcome.
+func (s *AppleMDMPayloadsAuthoringScreen) confirmKey(msg tea.KeyMsg) tea.Cmd {
+	then := s.review.then
+	out, a := s.review.feed(msg)
+	switch out {
+	case reviewApproved:
+		return s.execute(a)
+	case reviewDiscarded:
+		return then()
+	case reviewRefused:
+		s.fail("Write not authorized; the plan was not run")
+	case reviewDeclined:
+		s.stage = authorStageDeclined
+	}
+	return nil
+}
+
+func (s *AppleMDMPayloadsAuthoringScreen) fail(msg string) {
+	s.stage, s.validateErrs, s.errTop = authorStageErrors, []string{msg}, 0
+}
+
+func (s *AppleMDMPayloadsAuthoringScreen) startEditor() tea.Cmd {
 	policyName := strings.TrimSpace(s.name.Value())
 	if policyName == "" {
 		// Use the suggested default so the operator can just hit Enter.
@@ -301,40 +329,37 @@ func (s *AppleMDMPayloadsAuthoringScreen) startEditor() (tea.Model, tea.Cmd) {
 	dir, err := os.MkdirTemp("", "jc-mdm-author-*")
 	if err != nil {
 		s.editErr = fmt.Sprintf("could not allocate temp dir: %v", err)
-		s.stage = authorStageErrors
-		s.validateErrs = []string{s.editErr}
-		return s, nil
+		s.fail(s.editErr)
+		return nil
 	}
 	path := filepath.Join(dir, safeFilename(s.payload.Type)+".yaml")
 	scaffold := apple_mdm.EmitValuesSkeleton(s.payload)
 	if err := os.WriteFile(path, []byte(scaffold), 0o600); err != nil {
 		os.RemoveAll(dir)
 		s.editErr = fmt.Sprintf("could not write skeleton: %v", err)
-		s.stage = authorStageErrors
-		s.validateErrs = []string{s.editErr}
-		return s, nil
+		s.fail(s.editErr)
+		return nil
 	}
 	s.tmpDir = dir
 	s.tmpFile = path
 	s.stage = authorStageEditing
-	return s, applePolicyAuthorEditor(path)
+	return applePolicyAuthorEditor(path)
 }
 
 // reopenEditor takes the operator back to $EDITOR with whatever they
 // last had. tmpFile persists between edits so they don't lose progress.
-func (s *AppleMDMPayloadsAuthoringScreen) reopenEditor() (tea.Model, tea.Cmd) {
+func (s *AppleMDMPayloadsAuthoringScreen) reopenEditor() tea.Cmd {
 	if s.tmpFile == "" {
-		return s, nil
+		return nil
 	}
 	s.stage = authorStageEditing
-	return s, applePolicyAuthorEditor(s.tmpFile)
+	return applePolicyAuthorEditor(s.tmpFile)
 }
 
 func (s *AppleMDMPayloadsAuthoringScreen) handleEditorFinished(msg applePolicyAuthorEditorMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		s.editErr = msg.err.Error()
-		s.stage = authorStageErrors
-		s.validateErrs = []string{"editor exited with error: " + msg.err.Error()}
+		s.fail("editor exited with error: " + msg.err.Error())
 		return s, nil
 	}
 	s.stage = authorStageValidating
@@ -374,110 +399,68 @@ func (s *AppleMDMPayloadsAuthoringScreen) validateCmd() tea.Cmd {
 	}
 }
 
+// handleValidateFinished takes the validated values; a valid profile goes
+// straight to its plan. Nothing is written until that plan is confirmed.
 func (s *AppleMDMPayloadsAuthoringScreen) handleValidateFinished(msg applePolicyAuthorValidateMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
-		s.validateErrs = splitErrLines(msg.err.Error())
+		s.validateErrs, s.errTop = splitErrLines(msg.err.Error()), 0
 		s.stage = authorStageErrors
 		return s, nil
 	}
 	s.values = msg.typed
 	s.mobileconfig = msg.mobileconfg
-	// The reviewed summary never renders secret policy values.
-	s.preview.GotoTop()
-	s.writePlan = s.mdmAction()
-	s.preview.SetContent(fmt.Sprintf("%s\nTarget: %s\n%s", strings.Join(s.writePlan.Argv, " "), strings.Join(s.writePlan.Targets, ", "), s.writePlan.Preview))
-	s.stage = authorStagePreview
+	if !appleWriteAvailable(s.sess, false) {
+		s.fail("This profile cannot create a policy: " + writeBlockedWhy(s.sess))
+		return s, nil
+	}
+	s.openPlan()
 	return s, nil
 }
 
-// Confirming reports the plan preview, which owns the next key.
-func (s *AppleMDMPayloadsAuthoringScreen) Confirming() bool { return s.stage == authorStagePreview }
+func writeBlockedWhy(s *session.Session) string {
+	if s == nil {
+		return "no session is attached"
+	}
+	return fmt.Sprintf("profile %q does not permit tenant writes", s.Profile())
+}
 
-func (s *AppleMDMPayloadsAuthoringScreen) startCreate() (tea.Model, tea.Cmd) {
-	if !s.authorizeMDM() {
-		if !writable(s.writeSession) {
-			return s, writeBlockedFlash(s.writeSession, "")
-		}
-		return s, nil
+// write is the reviewed write for the current name, values and profile.
+func (s *AppleMDMPayloadsAuthoringScreen) write() appleWrite {
+	return appleWrite{
+		name: s.policyName, payload: s.payload, osFamily: apple_mdm.OSFamilyDarwin, redispatch: true,
+		values: s.values, mobileconfig: s.mobileconfig,
+	}
+}
+
+// openPlan shows the plan of the current write for confirmation.
+func (s *AppleMDMPayloadsAuthoringScreen) openPlan() {
+	plan, _, err := s.write().plan(s.sess)
+	if err != nil {
+		s.fail(err.Error())
+		return
+	}
+	s.review.plan(s.sess, plan, s.width, s.height)
+	s.errTop = 0
+	s.stage = authorStagePreview
+}
+
+// execute runs the confirmed plan, but only if the screen still describes what
+// was reviewed.
+func (s *AppleMDMPayloadsAuthoringScreen) execute(a session.Action) tea.Cmd {
+	w := s.write()
+	cur, err := w.action()
+	if err != nil || !sameAction(cur, a) {
+		s.fail("The policy changed after the plan was shown; nothing was created. Review it again")
+		return nil
 	}
 	s.stage = authorStageCreating
-	return s, tea.Batch(s.spinner.Tick, s.createCmd())
-}
-
-func (s *AppleMDMPayloadsAuthoringScreen) SetSession(v *session.Session) {
-	s.writeSession = v
-	s.writeToken = nil
-}
-
-func (s *AppleMDMPayloadsAuthoringScreen) mdmAction() session.Action {
-	argv := []string{"jc", "apple-mdm", "payloads", "create-policy"}
-	target := s.policyName
-
-	plan, _ := json.Marshal([]any{s.policyName, s.mobileconfig})
-	return session.NewAction(argv, []string{target}, plan)
-}
-
-func (s *AppleMDMPayloadsAuthoringScreen) authorizeMDM() bool {
-	s.writeToken = nil
-	if s.stage != authorStagePreview {
-		s.writeError = "Review the plan before confirming"
-		return false
-	}
-	if s.writeSession == nil {
-		s.writeError = "Writes blocked: no session attached"
-		return false
-	}
-	action := s.mdmAction()
-	if !reflect.DeepEqual(action, s.writePlan) {
-		s.writeError = "Plan changed; review it again"
-		return false
-	}
-	token, err := s.writeSession.Authorize(action)
-	if err != nil {
-		s.writeError = fmt.Sprintf("Profile %q blocked this write: %v", s.writeSession.Profile(), err)
-		return false
-	}
-	s.writeError = ""
-	s.writeToken = token
-	return true
-}
-
-func (s *AppleMDMPayloadsAuthoringScreen) createCmd() tea.Cmd {
-	token, sess, action := s.writeToken, s.writeSession, s.mdmAction()
-	s.writeToken = nil
-	payload := s.payload
-	mobileconfig := append([]byte(nil), s.mobileconfig...)
-	policyName := s.policyName
-	return func() tea.Msg {
-		if err := token.Consume(sess, action); err != nil {
-			return applePolicyAuthorCreateMsg{err: err}
-		}
-		client, err := newV2ClientForAuthoring()
-		if err != nil {
-			return applePolicyAuthorCreateMsg{err: fmt.Errorf("building v2 client: %w", err)}
-		}
-		ctx := context.Background()
-		tmpl, err := apple_mdm.ResolveCustomMDMTemplate(ctx, client, apple_mdm.OSFamilyDarwin)
-		if err != nil {
-			return applePolicyAuthorCreateMsg{err: fmt.Errorf("resolving template: %w", err)}
-		}
-		if err := sess.Check(action); err != nil {
-			return applePolicyAuthorCreateMsg{err: err}
-		}
-		body := apple_mdm.BuildCustomMDMPolicyBody(policyName, tmpl, mobileconfig, true /* redispatch */)
-		raw, err := client.Create(ctx, "/policies", body)
-		if err != nil {
-			return applePolicyAuthorCreateMsg{err: err}
-		}
-		// The response is JSON; extract id + name without dragging
-		// the full struct.
-		id, name := extractPolicyIDName(raw)
-		_ = payload // payload retained for future per-payload logging
-		return applePolicyAuthorCreateMsg{policyID: id, policyName: name}
-	}
+	return w.run(s.sess, v2For(s.sess, newV2ClientForAuthoring), a)
 }
 
 func (s *AppleMDMPayloadsAuthoringScreen) handleCreateFinished(msg applePolicyAuthorCreateMsg) (tea.Model, tea.Cmd) {
+	if s.stage != authorStageCreating {
+		return s, nil // a replayed or stale result changes nothing
+	}
 	if msg.err != nil {
 		s.createError = msg.err.Error()
 		s.stage = authorStageFailed
@@ -486,7 +469,7 @@ func (s *AppleMDMPayloadsAuthoringScreen) handleCreateFinished(msg applePolicyAu
 	s.policyID = msg.policyID
 	s.policyName = msg.policyName
 	s.stage = authorStageSuccess
-	return s, nil
+	return s, func() tea.Msg { return tui.RefreshListMsg{} }
 }
 
 func (s *AppleMDMPayloadsAuthoringScreen) Dispose() {
@@ -496,76 +479,60 @@ func (s *AppleMDMPayloadsAuthoringScreen) Dispose() {
 	}
 }
 
-// cleanupAndPop removes the temp dir then pops the screen.
-func (s *AppleMDMPayloadsAuthoringScreen) cleanupAndPop() (tea.Model, tea.Cmd) {
-	s.Dispose()
-	return s, func() tea.Msg { return tui.PopScreenMsg{} }
+// errorLines are the validation errors, wrapped to w cells.
+func (s *AppleMDMPayloadsAuthoringScreen) errorLines(w int) []string {
+	var lines []string
+	for _, l := range s.validateErrs {
+		lines = append(lines, wrapCells("  "+safe(l), max(w, 20))...)
+	}
+	return lines
 }
 
 func (s *AppleMDMPayloadsAuthoringScreen) View() string {
+	w := max(s.width, 20)
+	if s.review.open() {
+		return s.review.confirm.View()
+	}
 	switch s.stage {
 	case authorStageName:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Subtitle.Render("Name your JumpCloud policy"))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "Payload: "+style.ResourceName.Render(s.payload.Type))
+		lines := []string{style.Subtitle.Render(cellTrunc("Name your JumpCloud policy", w)),
+			cellTrunc("Payload: "+safe(s.payload.Type), w)}
 		if s.payload.Title != "" {
-			fmt.Fprintln(&b, "Title:   "+s.payload.Title)
+			lines = append(lines, cellTrunc("Title:   "+safe(s.payload.Title), w))
 		}
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, s.name.View())
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Enter to continue · Esc to cancel"))
-		return b.String()
+		lines = append(lines, "", s.name.View())
+		return renderWindowed(lines, len(lines)-1, s.height, 0)
 
 	case authorStageEditing, authorStageValidating:
 		// $EDITOR has taken the terminal; nothing meaningful to draw.
-		// Return a brief placeholder for the validation tick (it'll
-		// flash through fast).
 		return "Validating…"
 
-	case authorStageErrors:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Error.Render("Validation failed:"))
-		fmt.Fprintln(&b)
-		for _, line := range s.validateErrs {
-			fmt.Fprintln(&b, "  "+line)
+	case authorStageErrors, authorStageDeclined:
+		head := style.Error.Render(cellTrunc("Validation failed:", w))
+		var lines []string
+		if s.stage == authorStageDeclined {
+			head = style.Subtitle.Render(cellTrunc("Plan cancelled. Nothing was written.", w))
+		} else {
+			lines = s.errorLines(w)
+			lines = lines[min(s.errTop, max(len(lines)-1, 0)):]
 		}
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("e to re-edit · Esc to cancel"))
-		return b.String()
+		return strings.Join(append([]string{head}, windowLines(lines, 0, max(s.height-1, 0))...), "\n")
 
 	case authorStagePreview:
-		hint := style.Subtitle.Render(
-			fmt.Sprintf("Preview (%d bytes) · c to create policy · e to re-edit · Esc to cancel · j/k scroll",
-				len(s.mobileconfig)))
-		if s.writeSession == nil || s.writeSession.Check(s.writePlan) != nil {
-			hint = style.Subtitle.Render("Writes blocked · Esc to return")
-		}
-		return s.preview.View() + "\n" + hint + "\n" + style.Error.Render(s.writeError)
+		return style.Subtitle.Render(cellTrunc("Plan unavailable", w))
 
 	case authorStageCreating:
-		return fmt.Sprintf("%s Creating JumpCloud policy %q…", s.spinner.View(), s.policyName)
+		return strings.Join(wrapCells(fmt.Sprintf("%s Creating JumpCloud policy %q…", style.Glyphs().Spinner.Frames[0], safe(s.policyName)), w), "\n")
 
 	case authorStageSuccess:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Success.Render("Policy created."))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  ID:   "+s.policyID)
-		fmt.Fprintln(&b, "  Name: "+s.policyName)
-		fmt.Fprintln(&b, "  Type: "+s.payload.Type)
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc / Enter to dismiss"))
-		return b.String()
+		lines := []string{style.Success.Render("Policy created."), ""}
+		for _, l := range []string{"ID:   " + safe(s.policyID), "Name: " + safe(s.policyName), "Type: " + safe(s.payload.Type)} {
+			lines = append(lines, wrapCells("  "+l, w)...)
+		}
+		return strings.Join(lines, "\n")
 
 	case authorStageFailed:
-		var b strings.Builder
-		fmt.Fprintln(&b, style.Error.Render("Failed to create policy:"))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+s.createError)
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Esc to dismiss"))
-		return b.String()
+		return strings.Join(append([]string{style.Error.Render("Failed to create policy:"), ""}, wrapCells("  "+safe(s.createError), w)...), "\n")
 	}
 	return ""
 }
