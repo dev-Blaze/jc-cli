@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/spf13/viper"
 	"os"
 	"os/exec"
 	"strings"
@@ -53,16 +54,18 @@ func startRecipeProc(ctx context.Context, bin string, argv, env []string) (recip
 // recipeIdentityEnv is every variable that can redirect a step to another
 // profile, org, region or output format. They are removed from the inherited
 // environment and re-set from the session, so a step cannot see a different
-// tenant than the screen that confirmed it. JC_API_KEY and JC_CONFIG stay as
-// inherited: they are what the TUI itself authenticated with.
+// tenant than the screen that confirmed it. JC_API_KEY is re-set from the key
+// the TUI itself resolved (--api-key or JC_API_KEY): a flag is not inherited
+// by a child, and the child must not fall back to a different profile key.
 var recipeIdentityEnv = []string{
-	"JC_PROFILE", "JC_ORG_ID", "JC_REGION", "JC_OUTPUT", "JC_DEFAULTS_OUTPUT",
+	"JC_API_KEY", "JC_PROFILE", "JC_ORG_ID", "JC_REGION", "JC_OUTPUT", "JC_DEFAULTS_OUTPUT",
 	"JC_PLAN", "JC_NO_COLOR", "JC_NO_UPDATE_CHECK",
 }
 
 // recipeStepEnv pins environ to the session identity and a capture-friendly
 // output format (json, no color, no update notice).
-func recipeStepEnv(environ []string, sess *session.Session) []string {
+// apiKey travels in the environment, never argv, so it does not show in ps.
+func recipeStepEnv(environ []string, sess *session.Session, apiKey string) []string {
 	drop := map[string]bool{}
 	for _, k := range recipeIdentityEnv {
 		drop[k] = true
@@ -72,6 +75,9 @@ func recipeStepEnv(environ []string, sess *session.Session) []string {
 		if k, _, _ := strings.Cut(kv, "="); !drop[k] {
 			out = append(out, kv)
 		}
+	}
+	if apiKey != "" {
+		out = append(out, "JC_API_KEY="+apiKey)
 	}
 	out = append(out, "JC_PROFILE="+sess.Profile(), "JC_OUTPUT=json", "JC_NO_COLOR=1", "JC_NO_UPDATE_CHECK=1")
 	if id := sess.OrgID(); id != "" {
@@ -101,7 +107,7 @@ func newTUIRecipeRunner(sess *session.Session) screen.RecipeStepStarter {
 	if p := sess.Profile(); p != "" && config.ProfileExists(p) {
 		pin = []string{"--org", p}
 	}
-	env := recipeStepEnv(os.Environ(), sess)
+	env := recipeStepEnv(os.Environ(), sess, viper.GetString("api_key"))
 	return func(ctx context.Context, args []string) (func() (string, error), error) {
 		if ctx.Err() != nil {
 			return nil, errors.New("recipe cancelled")

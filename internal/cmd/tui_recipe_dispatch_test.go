@@ -165,6 +165,7 @@ func TestTUIRecipeRunnerIsolatedAndSessionPinned(t *testing.T) {
 	viper.Set("profiles", map[string]any{"p": map[string]any{}})
 	viper.Set("defaults.output", "table")
 	viper.Set("plan", false)
+	viper.Set("api_key", "inherited-key") // what config's BindEnv("api_key","JC_API_KEY") yields
 
 	f := &fakeProc{stdout: "[]"}
 	f.install(t)
@@ -196,6 +197,13 @@ func TestTUIRecipeRunnerIsolatedAndSessionPinned(t *testing.T) {
 	}
 	if _, n := envValue(env, "JC_PLAN"); n != 0 {
 		t.Error("JC_PLAN survived into the step")
+	}
+	for _, argv := range f.argvs {
+		for _, a := range argv {
+			if strings.Contains(a, "inherited-key") {
+				t.Fatal("the API key leaked into argv")
+			}
+		}
 	}
 	// No process-global viper state is touched while a step is dispatched.
 	if viper.GetString("defaults.output") != "table" {
@@ -260,5 +268,29 @@ func TestStartRecipeProcCancelled(t *testing.T) {
 	cancel()
 	if _, err := startRecipeProc(ctx, "/nonexistent/jc", nil, nil); err == nil {
 		t.Fatal("started")
+	}
+}
+
+// A TUI launched with --api-key K (no JC_API_KEY) hands K to its steps via the
+// environment; a stale inherited JC_API_KEY never wins over the session's key.
+func TestTUIRecipeRunnerForwardsFlagAPIKey(t *testing.T) {
+	t.Setenv("JC_API_KEY", "stale-env-key")
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.Set("profiles", map[string]any{"p": map[string]any{}})
+	viper.Set("api_key", "flag-key")
+	f := &fakeProc{stdout: "[]"}
+	f.install(t)
+	start := newTUIRecipeRunner(session.New(session.Options{Profile: "p", Lookup: tuiCommandClass}))
+	wait, err := start(context.Background(), []string{"users", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = wait()
+	if v, n := envValue(f.envs[0], "JC_API_KEY"); v != "flag-key" || n != 1 {
+		t.Fatalf("JC_API_KEY = %q (x%d), want flag-key once", v, n)
+	}
+	if strings.Contains(strings.Join(f.argvs[0], " "), "flag-key") {
+		t.Fatal("the API key leaked into argv")
 	}
 }
