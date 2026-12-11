@@ -1,7 +1,9 @@
 package screen
 
 import (
+	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/config"
@@ -130,18 +132,41 @@ func ScreenDestination(entries []tui.ResourceEntry, s tui.Screen) (Destination, 
 	case nil:
 		return Destination{}, false
 	}
-	// Sub-menus and bespoke areas carry no key; their title is the registry label.
-	var found Destination
-	var visit func([]tui.ResourceEntry)
-	visit = func(es []tui.ResourceEntry) {
-		for _, e := range es {
-			_, bespoke := bespokeScreens[e.Key]
-			if (bespoke || len(e.SubMenu) > 0) && e.DisplayName == s.Title() && found.Resource == "" {
-				found = EntryDestination(e)
-			}
-			visit(e.SubMenu)
-		}
+	if key, ok := bespokeKeyOf(s); ok {
+		return Destination{Destination: session.Destination{Resource: key}}, true
 	}
-	visit(entries)
-	return found, found.Resource != ""
+	// A sub-menu carries no key; its title is the registry label.
+	if _, ok := s.(*SubMenuScreen); ok {
+		var found Destination
+		var visit func([]tui.ResourceEntry)
+		visit = func(es []tui.ResourceEntry) {
+			for _, e := range es {
+				if len(e.SubMenu) > 0 && e.DisplayName == s.Title() && found.Resource == "" {
+					found = EntryDestination(e)
+				}
+				visit(e.SubMenu)
+			}
+		}
+		visit(entries)
+		return found, found.Resource != ""
+	}
+	return Destination{}, false
+}
+
+var (
+	bespokeTypesOnce sync.Once
+	bespokeTypes     map[reflect.Type]string
+)
+
+// bespokeKeyOf names the registry key of a bespoke area's screen by its Go type,
+// which the constructors in bespokeScreens fix; titles are not unique enough.
+func bespokeKeyOf(s tui.Screen) (string, bool) {
+	bespokeTypesOnce.Do(func() {
+		bespokeTypes = map[reflect.Type]string{}
+		for key, mk := range bespokeScreens {
+			bespokeTypes[reflect.TypeOf(mk(tui.ResourceEntry{Key: key, DisplayName: key}))] = key
+		}
+	})
+	key, ok := bespokeTypes[reflect.TypeOf(s)]
+	return key, ok
 }

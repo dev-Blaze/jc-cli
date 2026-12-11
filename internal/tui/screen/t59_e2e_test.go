@@ -10,6 +10,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/config"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	tea "github.com/charmbracelet/bubbletea"
@@ -27,7 +28,12 @@ type t59World struct {
 }
 
 func t59Session(e *uxEnv, org, role string) *session.Session {
-	return session.New(session.Options{Profile: "prod", OrgID: org, Role: role, Hosts: api.ResolvedHosts{Region: "us"}, Fetcher: e.Net.Fetcher()})
+	return session.New(session.Options{Profile: "prod", OrgID: org, Role: role, Hosts: api.ResolvedHosts{Region: "us"}, Fetcher: e.Net.Fetcher(), Lookup: func(p string) (string, bool) {
+		if strings.HasSuffix(p, " create") || strings.HasSuffix(p, " update") {
+			return "mutating", true
+		}
+		return "destructive", true
+	}})
 }
 
 func newT59World(t *testing.T, role string, actions ...PaletteAction) *t59World {
@@ -295,7 +301,366 @@ func (s *t59Dirty) Update(tea.Msg) (tea.Model, tea.Cmd) { return s, nil }
 func (*t59Dirty) View() string                          { return "Dirty draft" }
 func (*t59Dirty) Dirty() bool                           { return true }
 
+// --- ":" and ctrl+k are literal where text is being typed ---
+
+func t59LiteralColon(t *testing.T, w *t59World, typed func() string) {
+	t.Helper()
+	for _, k := range []string{":", "ctrl+k"} {
+		w.d.Key(k)
+		w.d.Settle()
+		if w.d.app.OverlayOpen() {
+			t.Fatalf("%s opened the palette over text input", k)
+		}
+	}
+	if got := typed(); !strings.Contains(got, ":") {
+		t.Fatalf("':' was not typed literally: %q", got)
+	}
+}
+
+func TestT59E2EPaletteKeysAreLiteralWhileTyping(t *testing.T) {
+	t.Run("list filter", func(t *testing.T) {
+		w := newT59World(t, "")
+		l := NewListScreen(uxEntry(t, "users"))
+		w.d.Send(tui.PushScreenMsg{Screen: l})
+		w.d.Settle()
+		w.d.Key("/")
+		if !l.TextInputActive() {
+			t.Fatal("filter did not open")
+		}
+		before := w.view()
+		t59LiteralColon(t, w, func() string { return w.view() })
+		if !l.TextInputActive() || w.view() == before {
+			t.Fatal("the filter did not take the key")
+		}
+	})
+	t.Run("form field", func(t *testing.T) {
+		w := newT59World(t, "")
+		f := NewFormScreen(testIPListEntry(), "create", nil)
+		w.d.Send(tui.PushScreenMsg{Screen: f})
+		w.d.Settle()
+		if !f.TextInputActive() {
+			t.Fatal("form has no active text field")
+		}
+		t59LiteralColon(t, w, func() string { return w.view() })
+	})
+	t.Run("confirm typing phase", func(t *testing.T) {
+		w := newT59World(t, "")
+		e := uxEntry(t, "users")
+		w.e.Net.On("GET", "/api/systemusers/"+t36UserID, uxJSON(`{"_id":"`+t36UserID+`","username":"user01"}`))
+		d := NewDetailScreen(e, t36UserID, "user01")
+		w.d.Send(tui.PushScreenMsg{Screen: d})
+		w.d.Settle()
+		w.d.Key("D")
+		if d.confirm == nil || d.confirm.Phase() != component.PhaseTyping {
+			t.Fatalf("no typing confirm:\n%s", w.view())
+		}
+		for _, k := range []string{":", "ctrl+k"} {
+			w.d.Key(k)
+			w.d.Settle()
+			if w.d.app.OverlayOpen() {
+				t.Fatalf("%s opened the palette over a confirm", k)
+			}
+		}
+		if d.confirm == nil || d.confirm.Phase() != component.PhaseTyping {
+			t.Fatal("the confirm was disturbed")
+		}
+		if got := w.writes(); len(got) != 0 {
+			t.Fatalf("wrote: %v", got)
+		}
+	})
+}
+
+func TestT59E2EOverlayRestoresUnderlyingStateExactly(t *testing.T) {
+	w := newT59World(t, "")
+	l := NewListScreen(uxEntry(t, "users"))
+	w.d.Send(tui.PushScreenMsg{Screen: l})
+	w.d.Settle()
+	w.d.Key("down", "down", "down", "G")
+	before := w.view()
+	cursor := l.table.Cursor
+	w.open()
+	w.d.Type("grp")
+	w.d.Key("down", "esc")
+	w.d.Settle()
+	if w.d.app.OverlayOpen() || w.view() != before || l.table.Cursor != cursor {
+		t.Fatalf("underlying list changed across the overlay:\n%s\nwant\n%s", w.view(), before)
+	}
+}
+
+// --- recents ---
+
+func TestT59E2ERecentsRecordEveryNavigationAndStayInTheirOrg(t *testing.T) {
+	w := newT59World(t, "")
+	t59UserDetail(w, "aaaa00000000000000000001", "alice")
+	// Home opens Users; the list opens a detail (drill-down).
+	w.d.Key("down", "down", "down", "down", "enter") // Users
+	w.d.Settle()
+	w.d.Key("enter")
+	w.d.Settle()
+	// A resolver open of a typed, direct detail.
+	w.d.Send(tui.PushScreenMsg{Screen: mustScreen(t, w.entries, Destination{Destination: session.Destination{Resource: "users", ID: "aaaa00000000000000000001"}, Label: "alice"})})
+	w.d.Settle()
+	got := w.recents.List(w.sess)
+	if len(got) < 2 {
+		t.Fatalf("recents: %#v", got)
+	}
+	var kinds []string
+	for _, d := range got {
+		kinds = append(kinds, d.Resource+"/"+d.ID)
+	}
+	if got[0].ID != "aaaa00000000000000000001" || got[0].Label != "alice" {
+		t.Fatalf("newest recent is not the direct detail: %v", kinds)
+	}
+	var sawList, sawDrill bool
+	for _, d := range got {
+		sawList = sawList || (d.Resource == "users" && d.ID == "")
+		sawDrill = sawDrill || (d.Resource == "users" && d.ID != "" && d.ID != "aaaa00000000000000000001")
+	}
+	if !sawList || !sawDrill {
+		t.Fatalf("home open or drill-down not recorded: %v", kinds)
+	}
+	// The palette lists them for this org...
+	w.open()
+	if v := w.view(); !strings.Contains(v, "Recent") {
+		t.Fatalf("palette shows no recents:\n%s", v)
+	}
+	w.d.Key("esc")
+	w.d.Settle()
+	// ...and another org on the same recents store sees none.
+	other := t59Session(w.e, "org-b", "")
+	if len(w.recents.List(other)) != 0 {
+		t.Fatal("recents leaked across orgs")
+	}
+	w.sess = other
+	w.mount()
+	w.open()
+	if v := w.view(); strings.Contains(v, "Recent") {
+		t.Fatalf("another org's recents are visible:\n%s", v)
+	}
+}
+
+func mustScreen(t *testing.T, entries []tui.ResourceEntry, d Destination) tui.Screen {
+	t.Helper()
+	s, err := NewDestinationResolver(entries).Screen(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestT59E2EBackDoesNotRecordAndCapIsTen(t *testing.T) {
+	w := newT59World(t, "")
+	for i := 0; i < 12; i++ {
+		d := Destination{Destination: session.Destination{Resource: "users", ID: fmt.Sprintf("id%02d", i)}}
+		w.d.Send(tui.PushScreenMsg{Screen: mustScreen(t, w.entries, d)})
+		w.d.Settle()
+		w.d.Key("ctrl+o")
+		w.d.Settle()
+	}
+	if got := w.recents.List(w.sess); len(got) != 10 || got[0].ID != "id11" {
+		t.Fatalf("recents: %#v", got)
+	}
+}
+
+// --- SSO last 24h, profile switch, pins ---
+
+func TestT59E2ESSOLast24hIsATypedInsightsDestination(t *testing.T) {
+	d := SSOLast24h()
+	if d.Resource != "insights" || d.InsightsScope != InsightsScopeSSO24h || d.Validate() != nil {
+		t.Fatalf("%#v", d)
+	}
+	svc, last, err := ParseInsightsScope(d.InsightsScope)
+	if err != nil || svc != "sso" || last != "24h" {
+		t.Fatal(svc, last, err)
+	}
+	for _, bad := range []string{"service=nope;last=24h", "service=sso;last=2y", "service=sso", "x", "service=sso;last=24h;a=b"} {
+		if _, _, err := ParseInsightsScope(bad); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+	if (Destination{Destination: session.Destination{Resource: "users", InsightsScope: InsightsScopeSSO24h}}).Validate() == nil {
+		t.Fatal("scope on a non-insights destination accepted")
+	}
+
+	w := newT59World(t, "")
+	w.open()
+	w.d.Type("sso")
+	if v := w.view(); !strings.Contains(v, "SSO last 24h") {
+		t.Fatalf("action missing:\n%s", v)
+	}
+	w.d.Key("enter")
+	w.d.Settle()
+	form, ok := w.d.app.Current().(*InsightsFormScreen)
+	if !ok || api.ValidInsightsServices[form.serviceIdx] != "sso" || insightsTimeRangePresets[form.timeRangeIdx] != "24h" {
+		t.Fatalf("insights form not scoped to sso/24h: %T", w.d.app.Current())
+	}
+	if got := w.recents.List(w.sess); len(got) == 0 || got[0].InsightsScope != InsightsScopeSSO24h {
+		t.Fatalf("recent lost the scope: %#v", got)
+	}
+}
+
+func TestT59E2EProfileSwitchOnlyWhenInstalled(t *testing.T) {
+	w := newT59World(t, "")
+	w.open()
+	w.d.Type("profile")
+	if v := w.view(); strings.Contains(strings.ToLower(v), "switch") || !strings.Contains(v, "No matches") {
+		t.Fatalf("profile switch advertised without being installed:\n%s", v)
+	}
+	var ran bool
+	w = newT59World(t, "", PaletteAction{Label: "Switch profile", Detail: "Session", Run: func() tea.Cmd {
+		ran = true
+		return func() tea.Msg { return tui.FlashMsg{Text: "switcher"} }
+	}})
+	w.open()
+	w.d.Type("profile")
+	if v := w.view(); !strings.Contains(v, "Switch profile") {
+		t.Fatalf("installed action missing:\n%s", v)
+	}
+	w.d.Key("enter")
+	w.d.Settle()
+	if !ran || w.d.app.OverlayOpen() {
+		t.Fatal("installed action did not run after closing")
+	}
+}
+
+func TestT59E2EPinLoadErrorIsANonFatalSanitizedRow(t *testing.T) {
+	w := newT59World(t, "")
+	uxSwap(t, &pinLoader, func(config.PinScope) ([]config.Pin, error) {
+		return nil, errors.New("bad \x1b[31mpins\x1b]0;x\a file")
+	})
+	w.open()
+	v := w.view()
+	if !strings.Contains(v, "Pins could not be read") || strings.Contains(v, "\x1b") || strings.Contains(v, "\a") {
+		t.Fatalf("pin error row:\n%q", v)
+	}
+	// Registry paths still work, and the notice row never navigates.
+	w.d.Key("enter")
+	if !w.d.app.OverlayOpen() {
+		t.Fatal("enter on the notice row closed the palette")
+	}
+	w.d.Type("grp")
+	w.d.Key("enter")
+	w.d.Settle()
+	if !strings.Contains(strings.Split(w.view(), "\n")[0], "User Groups") {
+		t.Fatalf("registry navigation broke after a pin error:\n%s", w.view())
+	}
+}
+
+// --- fit, advertised keys, writes ---
+
+func TestT59E2ELongResultsFitAt80x24InEveryRendering(t *testing.T) {
+	long := strings.Repeat("longname-", 40)
+	var rows []string
+	for i := 0; i < 60; i++ {
+		rows = append(rows, fmt.Sprintf(`{"_id":"id%03d","username":"%s%d\u001b[31m"}`, i, long, i))
+	}
+	for name, setup := range map[string]func(t *testing.T){
+		"normal": func(t *testing.T) {
+			prof := lipgloss.ColorProfile()
+			lipgloss.SetColorProfile(termenv.ANSI256)
+			t.Cleanup(func() { lipgloss.SetColorProfile(prof) })
+		},
+		"no_color": func(t *testing.T) { t.Setenv("NO_COLOR", "1") },
+		"ascii": func(t *testing.T) {
+			t.Setenv("JC_TUI_ASCII", "1")
+			style.SetASCII(true)
+			t.Cleanup(func() { style.SetASCII(false) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newT59World(t, "")
+			setup(t)
+			t59Search(w, map[string]string{"long": `{"results":[` + strings.Join(rows, ",") + `],"totalCount":60}`})
+			w.d.Resize(80, 24)
+			w.open()
+			w.d.Type("@long")
+			w.d.Settle()
+			v := w.view()
+			t59Fits(t, v, 80, 24)
+			if !strings.Contains(v, "longname") {
+				t.Fatalf("results not visible:\n%s", v)
+			}
+			w.d.Key("down", "down", "down")
+			t59Fits(t, w.view(), 80, 24)
+			if name == "ascii" && strings.ContainsAny(strings.SplitN(v, "\n", 3)[1], "╭╮╰╯│─") {
+				t.Fatalf("ASCII mode drew box glyphs:\n%s", v)
+			}
+			// Tiny terminals still fit.
+			for _, sz := range [][2]int{{40, 12}, {20, 6}} {
+				w.d.Resize(sz[0], sz[1])
+				t59Fits(t, w.view(), sz[0], sz[1])
+			}
+		})
+	}
+}
+
+func TestT59E2EEveryAdvertisedPaletteKeyReacts(t *testing.T) {
+	w := newT59World(t, "")
+	w.open()
+	press := func(want string) {
+		t.Helper()
+		before := w.view()
+		w.d.Key(want)
+		w.d.Settle()
+		if w.view() == before && w.d.app.OverlayOpen() {
+			t.Fatalf("advertised %q did nothing:\n%s", want, before)
+		}
+	}
+	footer := func() string { f := strings.Split(w.view(), "\n"); return f[len(f)-1] }
+	if f := footer(); strings.Contains(f, "up") || !strings.Contains(f, "down:next") || !strings.Contains(f, "enter:select") || !strings.Contains(f, "esc:close") || strings.Contains(f, "quit") || strings.Contains(f, "F1") {
+		t.Fatalf("footer at the top row: %q", f)
+	}
+	press("down")
+	if f := footer(); !strings.Contains(f, "up:previous") {
+		t.Fatalf("up not advertised once movable: %q", f)
+	}
+	press("up")
+	// While typing, keys that are text stay text: ? and q are not help or quit.
+	w.d.Type("?q")
+	if !w.d.app.OverlayOpen() || w.d.Quit() || strings.Contains(w.view(), "Help") {
+		t.Fatal("? or q escaped the palette's text field")
+	}
+	if f := footer(); strings.Contains(f, "?") {
+		t.Fatalf("footer claims ?: %q", f)
+	}
+	w.d.Key("esc")
+	w.d.Settle()
+	if w.d.app.OverlayOpen() {
+		t.Fatal("esc did not close")
+	}
+}
+
+func TestT59E2EPaletteNeverWritesWithoutThePlanPath(t *testing.T) {
+	w := newT59World(t, "")
+	t59Search(w, map[string]string{"alice": t59Alices})
+	t59UserDetail(w, "aaaa00000000000000000001", "alice")
+	w.open()
+	w.d.Type("@alice")
+	w.d.Settle()
+	w.d.Key("enter") // opens the detail: a read
+	w.d.Settle()
+	w.d.Key("D") // the detail's delete goes through its own plan and typed confirm
+	if got := w.writes(); len(got) != 0 {
+		t.Fatalf("a write left without confirmation: %v", got)
+	}
+	if v := w.view(); !strings.Contains(v, "Delete") {
+		t.Fatalf("delete did not stop at its confirm:\n%s", v)
+	}
+}
+
+func TestT59E2EOverlayDoesNotDuplicateDashboard(t *testing.T) {
+	w := newT59World(t, "")
+	w.open()
+	w.d.Type("dashboard")
+	w.d.Key("enter")
+	w.d.Settle()
+	w.open()
+	w.d.Type("dashboard")
+	w.d.Key("enter")
+	w.d.Settle()
+	if n := strings.Count(strings.Split(w.view(), "\n")[0], "Dashboard"); n != 1 {
+		t.Fatalf("dashboard stacked: %q", strings.Split(w.view(), "\n")[0])
+	}
+}
+
 var _ = errors.New
-var _ = config.PinScope{}
-var _ = style.Glyphs
-var _ = termenv.Ascii

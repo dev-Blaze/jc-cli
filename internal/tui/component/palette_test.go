@@ -59,3 +59,41 @@ func TestPaletteBindingsAndBounds(t *testing.T) {
 		t.Fatal("unsafe error")
 	}
 }
+
+func TestPaletteTieGoesToShorterOwnNameNotLongerPath(t *testing.T) {
+	p := NewPalette[string]()
+	p.Width, p.Height = 40, 6
+	p.SetItems([]PaletteItem[string]{
+		{Label: "Google EMM (Android)", Search: "Google EMM (Android) google-emm", Value: "emm"},
+		{Label: "Google Workspace", Search: "Cloud Directories / Google Workspace gsuite", Value: "gw"},
+	})
+	p.SetQuery("google")
+	if v, _ := p.Selected(); v != "gw" {
+		t.Fatalf("selected %q", v)
+	}
+	p.SetQuery("")
+	if v, _ := p.Selected(); v != "emm" {
+		t.Fatalf("a blank query must keep the host's order, got %q", v)
+	}
+}
+
+func TestPaletteAdvertisesOnlyKeysThatMove(t *testing.T) {
+	p := NewPalette[int]()
+	p.Width, p.Height = 20, 4
+	p.SetItems([]PaletteItem[int]{{Label: "a"}, {Label: "b"}})
+	has := func(k string) bool {
+		for _, b := range p.Bindings() {
+			if b.Key.Help().Key == k {
+				return true
+			}
+		}
+		return false
+	}
+	if has("up") || !has("down") || !has("enter") || !has("esc") {
+		t.Fatal("top row")
+	}
+	p.Update(tea.KeyMsg{Type: tea.KeyDown})
+	if !has("up") || has("down") {
+		t.Fatal("bottom row")
+	}
+}

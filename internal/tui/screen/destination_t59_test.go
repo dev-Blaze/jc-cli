@@ -41,3 +41,23 @@ func TestT59RecentIsolationAndBound(t *testing.T) {
 		t.Fatal("List leaked backing slice")
 	}
 }
+
+// Every registry entry's screen maps back to its own destination, so recents
+// cover bespoke areas and sub-menus too.
+func TestT59ScreenDestinationCoversEveryRegistryEntry(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	entries := tui.BuildRegistry()
+	r := NewDestinationResolver(entries)
+	var visit func([]tui.ResourceEntry)
+	visit = func(es []tui.ResourceEntry) {
+		for _, e := range es {
+			d, ok := ScreenDestination(entries, r.EntryScreen(e))
+			if !ok || d.Resource != e.Key {
+				t.Errorf("%s (%s): screen maps to %#v, %v", e.Key, e.DisplayName, d, ok)
+			}
+			visit(e.SubMenu)
+		}
+	}
+	visit(entries)
+}

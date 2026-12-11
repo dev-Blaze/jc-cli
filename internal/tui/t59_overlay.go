@@ -179,3 +179,6 @@ func resetIfStyled(s string) string {
 	}
 	return s
 }
+
+// Current is the screen on top of the stack (beneath any overlay), nil if none.
+func (a *App) Current() Screen { return a.nav.Current() }
