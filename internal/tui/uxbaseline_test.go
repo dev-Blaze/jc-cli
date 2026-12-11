@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -322,6 +323,8 @@ func (f *uxFlow) step(a *uxApp, title string) {
 
 func uxAppDir() string { return filepath.Join("screen", "testdata", "ux-before") }
 
+var uxStampRE = regexp.MustCompile(`updated \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
+
 func uxAppWitness(t *testing.T, name string, build func(w, h int) string) {
 	t.Helper()
 	render := func() string {
@@ -331,7 +334,9 @@ func uxAppWitness(t *testing.T, name string, build func(w, h int) string) {
 			fmt.Fprintf(&sb, "## %dx%d profile=ascii\n", sz[0], sz[1])
 			sb.WriteString(build(sz[0], sz[1]))
 		}
-		return strings.TrimRight(sb.String(), "\n") + "\n"
+		// Fetch stamps are wall-clock (the shared cache sets FetchedAt); a second
+		// boundary between the two renders must not read as nondeterminism.
+		return uxStampRE.ReplaceAllString(strings.TrimRight(sb.String(), "\n")+"\n", "updated <time>")
 	}
 	got := render()
 	if render() != got {
