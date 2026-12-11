@@ -46,6 +46,8 @@ type ListScreen struct {
 	height    int
 	exporting bool
 	session   *session.Session
+	marks     map[string]bool
+	anchor    string
 
 	all         []json.RawMessage // loaded rows, in server order (the table shows a view of them)
 	pg          listPager
@@ -66,6 +68,9 @@ type ListScreen struct {
 }
 
 func (l *ListScreen) SetSession(s *session.Session) {
+	if l.session != s {
+		l.clearMarks()
+	}
 	l.session = s
 	if s != nil && s.Fetcher() != nil && !l.fetcherSet {
 		l.fetcher = s.Fetcher()
@@ -262,6 +267,7 @@ func (l *ListScreen) rebuild(keepKey string, oldCursor int) {
 		rows = sortLocal(rows, l.table.SortField, l.table.SortDesc)
 	}
 	l.table.Rows = rows
+	l.syncMarks()
 	switch idx := l.indexOfKey(rows, keepKey); {
 	case idx >= 0:
 		l.table.Cursor = idx
@@ -297,6 +303,7 @@ func (l *ListScreen) syncPreview() {
 // queryChanged applies a changed chip set: the server is asked only when it
 // can filter; otherwise the loaded rows are matched locally.
 func (l *ListScreen) queryChanged() tea.Cmd {
+	l.clearMarks()
 	l.preview = component.QueryInput{}
 	if l.serverQuery() {
 		return l.startFirst(false)
@@ -562,6 +569,8 @@ func (l *ListScreen) Bindings() []binding.Binding {
 		adv(groupAct, 75, "n", newDesc, []string{"n"}, l.create, func() bool { return createOK }),
 		hid(l.create, func() bool { return createKnown && !createOK }, "n"),
 		adv(groupAct, 65, "m", moreDesc, []string{"m"}, l.loadMore, canMore),
+		adv(groupAct, 64, "space", "mark", []string{"space"}, l.toggleMark, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
+		adv(groupAct, 63, "V", "mark range", []string{"V"}, l.markRange, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
 		adv(groupAct, 60, "y", "copy id", []string{"y"}, l.copySelectedID, rows),
 		hid(func() tea.Cmd {
 			cmd := l.copySelectedID()
@@ -643,6 +652,7 @@ func (l *ListScreen) Confirming() bool { return l.exporting }
 // row's ID and name rather than opening the detail screen. fn is expected to
 // pop this screen itself, so the caller controls where selection returns to.
 func (l *ListScreen) AsPicker(fn func(id, name string) tea.Cmd) *ListScreen {
+	l.clearMarks()
 	l.onSelect = fn
 	return l
 }
@@ -668,6 +678,11 @@ func (l *ListScreen) cycleSort() {
 }
 
 func (l *ListScreen) copySelectedID() tea.Cmd {
+	if len(l.marks) > 0 {
+		ids := l.markedIDs()
+		flash := CopyToClipboard(strings.Join(ids, "\n")).Flash(fmt.Sprintf("Copied %d IDs", len(ids)))
+		return func() tea.Msg { return flash }
+	}
 	row := l.table.SelectedRow()
 	if row == nil {
 		return nil
@@ -693,6 +708,9 @@ func (l *ListScreen) copySelectedID() tea.Cmd {
 
 // exportScope says what an export would contain.
 func (l *ListScreen) exportScope() (text string, partial bool) {
+	if len(l.marks) > 0 {
+		return fmt.Sprintf("%d selected rows", len(l.markedRows())), false
+	}
 	shown, loaded := len(l.table.Rows), len(l.all)
 	switch {
 	case l.pg.complete && shown == loaded:
@@ -708,15 +726,19 @@ func (l *ListScreen) exportScope() (text string, partial bool) {
 func (l *ListScreen) handleExportKey(msg tea.KeyMsg) tea.Cmd {
 	l.exporting = false
 	scope, partial := l.exportScope()
+	rows := l.table.Rows
+	if len(l.marks) > 0 {
+		rows = l.markedRows()
+	}
 	var flash string
 	var err error
 	switch msg.String() {
 	case "j":
-		flash, err = exportListToClipboard(l.table.Rows, l.table.Columns)
+		flash, err = exportListToClipboard(rows, l.table.Columns)
 	case "c":
-		flash, err = exportListToFile(l.table.Rows, l.table.Columns, output.FormatCSV, l.entry.Key, "csv")
+		flash, err = exportListToFile(rows, l.table.Columns, output.FormatCSV, l.entry.Key, "csv")
 	case "J":
-		flash, err = exportListToFile(l.table.Rows, l.table.Columns, output.FormatJSON, l.entry.Key, "json")
+		flash, err = exportListToFile(rows, l.table.Columns, output.FormatJSON, l.entry.Key, "json")
 	default:
 		return nil
 	}
@@ -774,6 +796,9 @@ func (l *ListScreen) noun() string { return strings.ToLower(safe(l.entry.Display
 func (l *ListScreen) titleLine() string {
 	t := style.Subtitle.Render(safe(l.entry.DisplayName))
 	var parts []string
+	if len(l.marks) > 0 {
+		parts = append(parts, fmt.Sprintf("%d marked", len(l.marks)))
+	}
 	if len(l.all) > 0 || l.pg.complete {
 		c := l.countText()
 		if shown := len(l.table.Rows); shown != len(l.all) {
