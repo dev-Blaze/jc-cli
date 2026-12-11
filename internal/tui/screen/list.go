@@ -85,7 +85,7 @@ func (l *ListScreen) SetSession(s *session.Session) {
 // NewListScreen creates a list screen for the given resource.
 func NewListScreen(entry tui.ResourceEntry) *ListScreen {
 	s := spinner.New()
-	s.Spinner = spinner.Dot
+	s.Spinner = style.PlainSpinner(spinner.Dot)
 	if style.Plain() {
 		s.Spinner = spinner.Spinner{Frames: []string{"*"}, FPS: spinner.Dot.FPS} // one static frame: nothing to animate or announce
 	}
@@ -155,7 +155,7 @@ func (l *ListScreen) Init() tea.Cmd {
 		return l.startFirst(false)
 	}
 	l.ticking = true
-	return tea.Batch(l.spinner.Tick, l.startFirst(false))
+	return tea.Batch(style.SpinTick(l.spinner), l.startFirst(false))
 }
 
 // tick starts the spinner when no tick is running. Plain mode never animates.
@@ -164,7 +164,7 @@ func (l *ListScreen) tick() tea.Cmd {
 		return nil
 	}
 	l.ticking = true
-	return l.spinner.Tick
+	return style.SpinTick(l.spinner)
 }
 
 func (l *ListScreen) busy() bool { return l.loading || l.pg.inflight() || l.bulkBusy() }

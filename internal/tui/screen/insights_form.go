@@ -117,7 +117,7 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 		return ti
 	}
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 
 	return &InsightsFormScreen{
@@ -549,7 +549,7 @@ func (f *InsightsFormScreen) tick() tea.Cmd {
 		return nil
 	}
 	f.ticking = true
-	return f.spinner.Tick
+	return style.SpinTick(f.spinner)
 }
 
 // issue sends one query for the frozen spec. It is the only place a request

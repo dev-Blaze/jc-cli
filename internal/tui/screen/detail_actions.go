@@ -296,7 +296,7 @@ func (d *DetailScreen) startPreview(act actions.Action, label, caption string, l
 	d.actPreviewing, d.actLabel, d.err = true, label, ""
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	d.actCancel = cancel
-	return tea.Batch(d.spinner.Tick, func() tea.Msg {
+	return tea.Batch(style.SpinTick(d.spinner), func() tea.Msg {
 		plan, err := act.Preview(ctx)
 		return detailActionPreviewMsg{gen: gen, act: act, what: caption, label: label, link: link, plan: plan, err: err}
 	})
@@ -335,7 +335,7 @@ func (d *DetailScreen) runAction(act actions.Action, label string, link linkRef,
 	d.actRunning, d.actLabel, d.err = true, label, ""
 	ctx, cancel := context.WithCancel(context.Background())
 	d.actCancel = cancel
-	d.pending = tea.Batch(d.spinner.Tick, func() tea.Msg {
+	d.pending = tea.Batch(style.SpinTick(d.spinner), func() tea.Msg {
 		res, err := act.Run(ctx, a)
 		return detailActionResultMsg{gen: gen, what: label, link: link, res: res, err: err}
 	})

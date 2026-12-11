@@ -171,7 +171,7 @@ func (d *DetailScreen) fetchAssocIfNeeded() tea.Cmd {
 		// A count for it is already being read: wait for that reply, do not start another.
 		d.assocLoading, d.assocErr, d.assocErrV = true, "", nil
 		d.assocGen = fetch.NextGeneration()
-		return d.spinner.Tick
+		return style.SpinTick(d.spinner)
 	}
 	return d.fetchAssoc(false)
 }
@@ -189,7 +189,7 @@ func (d *DetailScreen) fetchAssoc(refresh bool) tea.Cmd {
 	}
 	d.assocLoading = true
 	d.assocErr, d.assocErrV = "", nil
-	return tea.Batch(append([]tea.Cmd{d.spinner.Tick, cmd}, d.prefetchCmds()...)...)
+	return tea.Batch(append([]tea.Cmd{style.SpinTick(d.spinner), cmd}, d.prefetchCmds()...)...)
 }
 
 // targetLine is the target-type selector, windowed around the active type so

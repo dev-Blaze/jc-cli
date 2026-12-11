@@ -130,7 +130,7 @@ func NewWindowsMDMOMAURIFormScreen(draft *windowsMDMDraft) *WindowsMDMOMAURIForm
 	}
 
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 
 	s := &WindowsMDMOMAURIFormScreen{draft: draft, nameInput: name, rows: rows, spinner: sp}
@@ -771,7 +771,7 @@ func (s *WindowsMDMOMAURIFormScreen) execute(a session.Action) tea.Cmd {
 		func(t windows_mdm.CustomTemplate) map[string]any {
 			return windows_mdm.BuildOMAURIPolicyBody(name, t, settings)
 		})
-	return tea.Batch(s.spinner.Tick, write)
+	return tea.Batch(style.SpinTick(s.spinner), write)
 }
 
 // stillReviewed is true when the live form still validates to exactly the rows

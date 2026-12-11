@@ -76,7 +76,7 @@ func NewBundleApplyScreen(b *bundle.Bundle) *BundleApplyScreen {
 	ti.Focus()
 
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 
 	s := &BundleApplyScreen{bundle: b, groupInput: ti, spinner: sp}
@@ -206,7 +206,7 @@ func (s *BundleApplyScreen) executeCmd() tea.Cmd {
 
 func (s *BundleApplyScreen) startPlan() tea.Cmd {
 	s.stage = bundleApplyStagePlanning
-	return tea.Batch(s.spinner.Tick, s.planCmd(strings.TrimSpace(s.groupInput.Value())))
+	return tea.Batch(style.SpinTick(s.spinner), s.planCmd(strings.TrimSpace(s.groupInput.Value())))
 }
 
 // apply is the explicit confirm at the plan stage. It is bound to lowercase y only.
@@ -219,7 +219,7 @@ func (s *BundleApplyScreen) apply() tea.Cmd {
 		return nil
 	}
 	s.stage = bundleApplyStageApplying
-	return tea.Batch(s.spinner.Tick, s.executeCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.executeCmd())
 }
 
 func (s *BundleApplyScreen) Bindings() []binding.Binding {

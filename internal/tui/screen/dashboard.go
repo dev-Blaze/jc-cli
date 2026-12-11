@@ -242,7 +242,7 @@ type DashboardScreen struct {
 // NewDashboardScreen creates a new dashboard screen.
 func NewDashboardScreen() *DashboardScreen {
 	s := spinner.New()
-	s.Spinner = style.Glyphs().Spinner
+	s.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	s.Style = style.Spinner
 
 	return &DashboardScreen{
@@ -382,10 +382,7 @@ func (d *DashboardScreen) begin(refresh bool) []string {
 
 // start runs one refresh epoch. refresh bypasses the page cache.
 func (d *DashboardScreen) start(refresh bool) tea.Cmd {
-	var cmds []tea.Cmd
-	if !style.Plain() {
-		cmds = append(cmds, d.spinner.Tick)
-	}
+	cmds := []tea.Cmd{style.SpinTick(d.spinner)}
 	for _, key := range d.begin(refresh) {
 		cmds = append(cmds, d.job(key, refresh))
 	}

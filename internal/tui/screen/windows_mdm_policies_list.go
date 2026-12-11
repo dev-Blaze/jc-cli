@@ -95,7 +95,7 @@ var windowsEditCatalogLoader = func() *windows_mdm.Catalog {
 // NewWindowsMDMPoliciesListScreen builds the screen; the fetch fires from Init.
 func NewWindowsMDMPoliciesListScreen() *WindowsMDMPoliciesListScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	s := &WindowsMDMPoliciesListScreen{spinner: sp, loading: true}
 	s.list = component.NewPickList(component.PickListOptions[windowsPolicyRow]{
@@ -126,7 +126,7 @@ func (s *WindowsMDMPoliciesListScreen) Busy() bool        { return s.loading || 
 func (s *WindowsMDMPoliciesListScreen) SafeToLeave() bool { return true }
 
 func (s *WindowsMDMPoliciesListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 // loadCmd lists /policies and keeps the two Windows custom template families.
@@ -166,7 +166,7 @@ func (s *WindowsMDMPoliciesListScreen) loadCmd() tea.Cmd {
 
 func (s *WindowsMDMPoliciesListScreen) reload() tea.Cmd {
 	s.loading, s.err, s.loadErr = true, "", nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *WindowsMDMPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -277,7 +277,7 @@ func (s *WindowsMDMPoliciesListScreen) open(row windowsPolicyRow) tea.Cmd {
 	}
 	s.drilling, s.drillingError = true, ""
 	s.gen++
-	return tea.Batch(s.spinner.Tick, s.decodeCmd(row.ID, s.gen))
+	return tea.Batch(style.SpinTick(s.spinner), s.decodeCmd(row.ID, s.gen))
 }
 
 // decodeCmd GETs the policy, decodes it, and (for OMA-URI policies) loads the

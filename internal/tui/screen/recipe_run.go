@@ -109,7 +109,7 @@ type RecipeRunScreen struct {
 // renders the plan preview and does not execute.
 func NewRecipeRunScreen(r *recipe.Recipe, params map[string]string, planMode bool) *RecipeRunScreen {
 	sp := spinner.New()
-	sp.Spinner = style.Glyphs().Spinner
+	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
 
 	s := &RecipeRunScreen{
@@ -388,7 +388,7 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 	}()
 
 	return tea.Batch(
-		s.spinner.Tick,
+		style.SpinTick(s.spinner),
 		func() tea.Msg { return recipeStartMsg{stepIdx: 0} },
 		s.readNextLine(),
 	)

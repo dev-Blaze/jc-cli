@@ -71,7 +71,7 @@ func (f *FormScreen) SetSession(s *session.Session) {
 // data is nil for create mode; for edit mode it contains the current resource JSON.
 func NewFormScreen(entry tui.ResourceEntry, mode string, data json.RawMessage) *FormScreen {
 	s := spinner.New()
-	s.Spinner = style.Glyphs().Spinner
+	s.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	s.Style = style.Spinner
 
 	// Parse existing data for edit mode.
@@ -246,7 +246,7 @@ func (f *FormScreen) Title() string {
 }
 
 func (f *FormScreen) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, f.spinner.Tick)
+	return tea.Batch(textinput.Blink, style.SpinTick(f.spinner))
 }
 
 func (f *FormScreen) focused() *formField {

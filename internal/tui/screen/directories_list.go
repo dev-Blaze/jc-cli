@@ -76,7 +76,7 @@ type loadDirectoriesMsg struct {
 
 func NewDirectoriesListScreen() *DirectoriesListScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.PlainSpinner(spinner.Dot)
 	sp.Style = style.Spinner
 	s := &DirectoriesListScreen{spinner: sp, loading: true}
 	s.list = component.NewPickList(component.PickListOptions[directoryRow]{
@@ -116,7 +116,7 @@ func (s *DirectoriesListScreen) Title() string { return "Directory Integrations"
 func (s *DirectoriesListScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *DirectoriesListScreen) Init() tea.Cmd {
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DirectoriesListScreen) loadCmd() tea.Cmd {
@@ -174,7 +174,7 @@ func (s *DirectoriesListScreen) refresh() tea.Cmd {
 		return nil
 	}
 	s.loading, s.loadErr = true, nil
-	return tea.Batch(s.spinner.Tick, s.loadCmd())
+	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }
 
 func (s *DirectoriesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

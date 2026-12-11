@@ -39,7 +39,7 @@ func (l Loading) View() string {
 		noun = "data"
 	}
 	text := "Loading " + noun + "…"
-	if l.Plain {
+	if l.Plain || style.Plain() { // plain mode is global: a caller cannot forget it
 		if strings.TrimSpace(l.PlainText) == "" {
 			l.PlainText = text
 		}
