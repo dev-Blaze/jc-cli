@@ -106,3 +106,76 @@ I worked only in `/tmp/r5` at 7ce4a8b. All probes ran against fakes with a temp 
 - **Central glyph and target sanitizer (W7).** Do N4 (ASCII borders and prose glyphs) and N3 (target sanitizer, then delete `windowsMDMTarget`).
 - **Test hygiene (W7).** Make T-5.4's flash assertion visible-footer based. Add a "Y does not confirm" scenario to `TestWriteGuardMatrix` itself; today it is spread across per-screen tests.
 - **Not checked:** real PTY key decoding, live Insights field names, and the Microsoft CSP catalog contents.
+
+---
+
+# R5 recheck (6ad82b7)
+
+**Verdict: PASS.** B1, B2 and N1 are closed against the R5 repros, and the harness change hides nothing. I found no new blocker. B1 is a denylist, so some real `jc` flags still leak (R-a to R-d, below). I rated them follow-ups, not blockers.
+
+### Gates
+| Gate | Result |
+|---|---|
+| `go build ./... && go test -count=1 ./...` | PASS |
+| `NO_COLOR=1` and `JC_TUI_ASCII=1` on `./internal/tui/...` | PASS, PASS |
+| `go test -race -count=1 ./internal/api/... ./internal/tui/... ./internal/cmd/...` | PASS |
+| `TestWriteGuardMatrix$` PASS count | 262 |
+| `go vet ./...`, `gofmt -l internal`, `make lint` | clean |
+| `git status` | clean (probes deleted, `t54_bindings.go` revert restored) |
+
+### B1: closed for the R5 repro
+I ran each case through the real `RecipeRunScreen` (review, then `enter` confirm), with `tok=S3CRETTOK`. The secret appears nowhere in these cases:
+- `--header 'Authorization: Bearer {{.tok}}'`
+- `-d '{"config":{"wifi":"{{.tok}}"}}'`
+- `-d '{"pass":"…"}'`
+- `--cookie`, `--jwt`, `--session`, `--mfa-code`, `--code=`
+- Bypass attempts that are covered:
+  - `--Header` (case)
+  - `-H=…`
+  - `-d=…`
+  - `--data=…`
+  - `-d @…`
+  - a header or body slot after other flags
+
+I also ran a 4-step run to completion with a fake dispatcher. The review and confirm views stayed clean.
+
+**Over-redaction: no built-in recipe changed.** I rendered all 11 built-in recipes (41 step lines plus the `VARS` lines) with the old and new `recipe_match.go`, using default or dummy params. The output is byte-identical, and none of the 41 lines contains `[redacted]`. No built-in review became unreadable.
+
+**Residual leaks (the denylist is incomplete).** I confirmed with the real binary that `jc api post` accepts `-vd BODY`, `-fd BODY` and `-dBODY`. `-H` and `--json` are not `jc` flags.
+
+| ID | Case | Result |
+|---|---|---|
+| R-a | `-dVALUE`, `-vd VALUE`, `-fd VALUE` (short-flag clusters, value attached) | Value prints. `redactedCommand` only matches a lone `-d`. |
+| R-b | `-d -VALUE` | Prints, because the value starts with `-` and is read as a flag name. |
+| R-c | `--values Password=…` and `--values=…` (apple-mdm), `--setting uri=…,value=…` (windows-mdm), `--settings-json`, `--config` (apps), `--settings` (software), `--conditions` (auth-policies) | Print. These are body-carrying flags. |
+| R-d | `--param token=…` and `/x?api_key=…` | Print. Also unchanged from before the fix. |
+
+- **Other leaks:**
+  - **Var used twice:** a var used in a hidden slot and also in a visible one (for example `/x/{{.tok}} --header 'A: {{.tok}}'`) is not marked sensitive. The check in `recipe_run.go:245` is per step and passes whenever the redacted text still contains the value. The var list then shows it.
+  - **Step output:** step output (`recipe_run.go:677`) and `s.err` are never passed through `mask()`. This is unchanged from before the fix, and only matters if a command echoes the secret.
+- **Over-redaction on bool flags:** a bool flag whose name matches the denylist swallows the next positional. Examples are `--sudo-nopasswd` (access-requests) and `--exit-code` (audit). It only blanks display text.
+- **Suggested follow-up for Wave 6:** hide the tail and the next argument for any single-dash token longer than 2 characters. Add `values`, `setting`, `settings`, `settings-json`, `config` and `conditions` to `recipeHiddenFlag`. Longer term, move from a denylist to an allowlist of the flags built-in recipes use.
+
+### B2: closed
+- **Real App:** Home, then F2, then `c` renders `Home › Dashboard › Dashboard Settings` with the footer `Settings moved to ,  F1:help`.
+- **`,`:** opens settings with no flash.
+- **F2 on the dashboard:** shows "Already on the dashboard" and does not stack a second screen.
+- **Revert check:** with `t54_bindings.go` back to `tea.Batch(d.key(','), flashCmd(…))`, `TestR5FixDashboardCAliasFlashIsVisible` FAILS with "flash not visible". The old `TestT54F2AndCAliasThroughBindings` still passes under that revert, so only the new test guards this.
+
+### N1: closed
+- **Synthetic catalog:** I compared the old and new `secretText` over all 11 entries in `testdata/t52_catalog.json`. No entry changed. The four hidden before are still hidden.
+- **Names that must stay readable:** `PassportForWork/UsePassportForWork`, `Keyboard`, `Pinned`, `Spinner`, `Mapping`, `Shipping`, `Opinion`, `PINComplexity/MinimumPINLength` and `AllowKeyboardTextSuggestions` are all still shown.
+- **Newly hidden:** `…/AllowCookies`, `UsePin`, `ConnectionStringX`, `Compass`, `Bypass` and `AllowBypass`. That is acceptable over-hiding, and none of these are in the catalog.
+
+### Harness change: closed, nothing masked
+- **List/help witness:** I regenerated the two `app-*` witnesses with the old and new `uxbaseline_test.go` and diffed them. `app-list-help-delayed.txt` is identical.
+- **Dashboard witness:** `app-dashboard-config-delayed.txt` differs, and the new version is the more faithful one.
+  - The old harness dropped the unexported `sequenceMsg`. The `c` step never opened settings, and the final "back on dashboard" frame was stuck on Home.
+  - The new harness runs the sequence in order. Settings opens, the "Settings moved to ," flash shows, and the dashboard renders with data.
+- **`-ux-check`:** both witnesses still differ from the stored files, with the "expected after T-1.1" message. That is unchanged, and the commit touches no witness files.
+
+Not checked: real PTY key decoding and a live tenant. I did not audit every real `jc` command's flags for secret-carrying ones beyond the schema list above.
+
+## Integrator follow-up (after recheck)
+
+R-a..R-c closed in the next commit: short-flag clusters and attached values (`-dX`, `-vd X`, `-fd X`), dash-led values after a hidden flag (`-d -X`), and `--values`, `--setting`, `--settings`, `--settings-json`, `--config`, `--conditions`, `--param` are redacted (tests in t5fix_r5_test.go). Built-in recipe `--sort -lastContact` stays readable (test). Known edge, marked `shortcut:` in recipe_match.go: `-t -dVALUE` (cluster right after a bare flag) prints. Still open for W6/W7: R-d (`?api_key=` in URL paths), var used in both a hidden and a visible slot, step output/`s.err` not passed through mask(), bool credential-named flags over-hiding the next positional.
