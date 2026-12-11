@@ -23,7 +23,7 @@ func (l *ListScreen) bulkBindings() []binding.Binding {
 		fwd := func(k tea.KeyMsg) func() tea.Cmd { return func() tea.Cmd { return l.bulkConfirmKey(k) } }
 		esc := adv(groupAct, 80, "esc", "cancel", []string{"esc"}, fwd(tea.KeyMsg{Type: tea.KeyEsc}), nil)
 		if st.confirm != nil && st.confirm.Phase() == component.PhaseTyping {
-			return []binding.Binding{adv(groupAct, 90, "enter", "check phrase", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), nil), esc}
+			return []binding.Binding{adv(groupAct, 90, "enter", "check phrase", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), st.confirm.HasInput), esc}
 		}
 		return []binding.Binding{
 			adv(groupAct, 90, "y", "confirm batch", []string{"y"}, fwd(keyRune('y')), nil),
@@ -143,7 +143,7 @@ func (l *ListScreen) bulkView() string {
 		st.chooser.Width, st.chooser.Height = w, max(l.height-len(out), 1)
 		out = append(out, st.chooser.View())
 	case bulkPicking, bulkPreview:
-		out = append(out, l.spinner.View()+" "+fit("Reviewing "+safe(st.label())+" for "+what+"…", w-2), style.Help.Render("esc: cancel"))
+		out = append(out, l.spinner.View()+" "+fit("Reviewing "+safe(st.label())+" for "+what+"…", w-2))
 	case bulkConfirm:
 		out = append(out, style.Subtitle.Render(fit(safe(st.label())+": "+what+" · profile "+safe(profileOf(l.session))+" · list order, frozen at review", w)))
 		st.confirm.SetSize(w, max(l.height-len(out)-1, 6))
@@ -176,7 +176,7 @@ func (l *ListScreen) bulkView() string {
 			out = append(out, fit(ln, w))
 		}
 		if end < len(lines) || st.scroll > 0 {
-			out = append(out, style.Help.Render(fit(fmt.Sprintf("rows %d-%d of %d · j/k scroll · esc close", st.scroll+1, end, len(lines)), w)))
+			out = append(out, style.Help.Render(fit(fmt.Sprintf("rows %d-%d of %d", st.scroll+1, end, len(lines)), w)))
 		}
 	}
 	return strings.Join(out, "\n") + "\n"

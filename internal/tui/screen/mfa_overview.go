@@ -346,7 +346,7 @@ func (s *MFAOverviewScreen) View() string {
 		fmt.Fprintln(&b, fit(l, w))
 	}
 	if maxOff > 0 {
-		fmt.Fprintln(&b, style.Subtitle.Render(fit(fmt.Sprintf("lines %d-%d of %d (j/k scroll)", off+1, end, len(lines)), w)))
+		fmt.Fprintln(&b, style.Subtitle.Render(fit(fmt.Sprintf("lines %d-%d of %d", off+1, end, len(lines)), w)))
 	}
 	for _, l := range s.noteLines() {
 		fmt.Fprintln(&b, l)

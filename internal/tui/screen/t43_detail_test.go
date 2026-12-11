@@ -250,7 +250,7 @@ func TestT43ScrolledLongUser(t *testing.T) {
 	d := t43Detail(t, "users", uxLongUserID, "longuser", uxLongUser(), 80, 24)
 	top := d.View()
 	t43Fits(t, top, 80, 24)
-	if !strings.Contains(top, "lines 1-") || !strings.Contains(top, "j/k: scroll") {
+	if !strings.Contains(top, "lines 1-") || !strings.Contains(top, "j:down") {
 		t.Fatalf("overflow must show position and the scroll key:\n%s", top)
 	}
 	for i := 0; i < 8; i++ {

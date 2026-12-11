@@ -76,7 +76,7 @@ func (p *t53Pager) view() string {
 	end := min(p.off+body, len(lines))
 	out := append([]string(nil), lines[p.off:end]...)
 	if len(lines) > body {
-		out = append(out, style.DimRow.Render(fmt.Sprintf("[%d-%d of %d]  j/k scroll", p.off+1, end, len(lines))))
+		out = append(out, style.DimRow.Render(fmt.Sprintf("[%d-%d of %d]", p.off+1, end, len(lines))))
 	}
 	return strings.Join(out, "\n")
 }

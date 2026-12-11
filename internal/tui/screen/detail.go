@@ -629,7 +629,7 @@ func (d *DetailScreen) confirmBindings() []binding.Binding {
 	esc := adv(groupAct, 80, "esc", "cancel", []string{"esc"}, fwd(tea.KeyMsg{Type: tea.KeyEsc}), nil)
 	if d.typing() {
 		return []binding.Binding{
-			adv(groupAct, 90, "enter", "check name", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), nil),
+			adv(groupAct, 90, "enter", "check name", []string{"enter"}, fwd(tea.KeyMsg{Type: tea.KeyEnter}), d.confirm.HasInput),
 			esc,
 		}
 	}
@@ -738,6 +738,11 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 		adv(groupAct, 6, "r", refreshDesc, []string{"r"}, d.refresh, nil),
 	)
 	if fields {
+		// Hidden: the help list is full at 80x24. The position line names them instead.
+		for _, b := range d.scrollKeys(d.fieldsScrollMax()) {
+			b.Key.SetHelp("", "")
+			bs = append(bs, b)
+		}
 		allDesc := "all fields"
 		if d.allFields {
 			allDesc = "fewer fields"
@@ -878,5 +883,24 @@ func adTranslationRulesEntry(adID, domain string) tui.ResourceEntry {
 			IDField:       "objectId",
 			NameField:     "source",
 		},
+	}
+}
+
+// scrollKeys are the Fields scroll bindings for a body whose largest offset is
+// maxOff; a direction that cannot move is disabled.
+func (d *DetailScreen) scrollKeys(maxOff int) []binding.Binding {
+	scroll := func(n int) func() tea.Cmd {
+		return func() tea.Cmd {
+			if n > 0 {
+				d.viewport.ScrollDown(n)
+			} else {
+				d.viewport.ScrollUp(-n)
+			}
+			return nil
+		}
+	}
+	return []binding.Binding{
+		adv(groupAct, 65, "j", "down", []string{"j", "down"}, scroll(1), func() bool { return d.viewport.YOffset < maxOff }),
+		adv(groupAct, 64, "k", "up", []string{"k", "up"}, scroll(-1), func() bool { return d.viewport.YOffset > 0 }),
 	}
 }

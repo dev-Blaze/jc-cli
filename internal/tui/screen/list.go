@@ -641,13 +641,11 @@ func (l *ListScreen) Bindings() []binding.Binding {
 		adv(groupAct, 7, "Y", "copy CLI", []string{"Y"}, func() tea.Cmd { return copyCLI(line) }, func() bool { return cliOK }),
 		adv(groupAct, 8, "ctrl+e", "export", []string{"ctrl+e"}, func() tea.Cmd { l.exporting = true; return nil }, func() bool { return rows() && !picker }),
 		hid(teach("Export moved to ctrl+e"), nil, "e"),
-		adv(groupAct, 55, "l", "cols", []string{"l", "right"}, func() tea.Cmd { l.scrollCols(1); return nil }, func() bool { return l.hiddenRight() > 0 }),
-		adv(groupAct, 54, "h", "cols back", []string{"h", "left"}, func() tea.Cmd { l.scrollCols(-1); return nil }, func() bool { return l.table.HorizontalOffset > 0 }),
 		adv(groupAct, 9, "b", "pin query", []string{"b"}, l.pinQuery, func() bool { return !picker && (q.filtered() || q.Sort != "") }),
 		adv(groupAct, 6, "r", "refresh", []string{"r"}, l.refresh, nil),
 		adv(groupAct, 5, "a", "all fields", []string{"a"}, func() tea.Cmd { l.toggleAllFields(); return nil }, func() bool { return len(l.entry.Schema.Fields) > 0 && rows() }),
 	}
-	return bs
+	return append(bs, l.colKeys()...)
 }
 
 func (l *ListScreen) scrollCols(delta int) {
@@ -1007,9 +1005,35 @@ func (l *ListScreen) statusLine() string {
 		s = append(s, fmt.Sprintf("sort %s %s (%s)", safe(l.table.SortField), dir, how))
 	}
 	if l.hiddenRight() > 0 || l.table.HorizontalOffset > 0 {
-		s = append(s, fmt.Sprintf("%d of %d columns shown · h/l scroll", l.visibleCols, l.totalCols))
+		s = append(s, strings.TrimSpace(fmt.Sprintf("%d of %d columns shown  %s", l.visibleCols, l.totalCols, l.colHint())))
 	}
 	return style.DimRow.Render(fit(strings.Join(s, " · "), l.width))
+}
+
+// colKeys scroll the columns that do not fit; the status line names them too.
+func (l *ListScreen) colKeys() []binding.Binding {
+	return []binding.Binding{
+		adv(groupAct, 55, "l", "cols", []string{"l", "right"}, func() tea.Cmd { l.scrollCols(1); return nil }, func() bool { return l.hiddenRight() > 0 }),
+		adv(groupAct, 54, "h", "cols back", []string{"h", "left"}, func() tea.Cmd { l.scrollCols(-1); return nil }, func() bool { return l.table.HorizontalOffset > 0 }),
+	}
+}
+
+// colHint names the column keys that work in the current mode (not while a
+// prompt or the filter owns the keyboard).
+func (l *ListScreen) colHint() string {
+	live := map[string]bool{}
+	for _, b := range l.Bindings() {
+		if b.Active() {
+			live[b.Key.Keys()[0]] = true
+		}
+	}
+	var on []binding.Binding
+	for _, b := range l.colKeys() {
+		if live[b.Key.Keys()[0]] {
+			on = append(on, b)
+		}
+	}
+	return hints(on)
 }
 
 func (l *ListScreen) panelActions() []key.Binding {
