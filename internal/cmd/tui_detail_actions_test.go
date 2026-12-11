@@ -69,6 +69,14 @@ func newE2EServer(t *testing.T) *e2eServer {
 			_, _ = w.Write([]byte(`{"_id":"` + parts[1] + `","name":"slack","displayLabel":"Slack"}`))
 		case len(parts) == 3 && parts[0] == "users" && parts[2] == "associations":
 			_, _ = w.Write([]byte(`[{"to":{"id":"` + cApp + `","type":"application"}}]`))
+		case len(parts) == 1 && parts[0] == "applications":
+			_, _ = w.Write([]byte(`{"results":[{"_id":"` + cApp + `","name":"slack","displayLabel":"Slack"}],"totalCount":1}`))
+		case len(parts) == 1 && parts[0] == "usergroups":
+			_, _ = w.Write([]byte(`[{"id":"` + cG + `","name":"Engineering","type":"user_group"}]`))
+		case len(parts) == 2 && parts[0] == "usergroups":
+			_, _ = w.Write([]byte(`{"id":"` + parts[1] + `","name":"Engineering","type":"user_group"}`))
+		case len(parts) == 3 && parts[0] == "usergroups" && parts[2] == "members":
+			_, _ = w.Write([]byte(`[]`))
 		case len(parts) == 3 && parts[2] == "memberof":
 			_, _ = w.Write([]byte(`[]`))
 		default:

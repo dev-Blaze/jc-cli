@@ -38,14 +38,25 @@ type actionChoice struct {
 
 func (c actionChoice) id() string { return c.act.Name + ":" + c.kind }
 
-// label is plain text: the destructive marker must survive without color.
-func (c actionChoice) label() string {
+// caption names the action and the kind of second object, without the chooser's markers.
+func (c actionChoice) caption() string {
 	l := safe(c.act.Label)
 	if c.kind != "" {
 		l += ": " + tui.AssocTargetLabel(graph.APITarget(c.kind))
 	}
+	return l
+}
+
+// label is plain text: the second object it asks for, then the jc:class the
+// session's manifest gives the CLI leaf. A destructive action also leads with
+// "!", so the marker survives without color and without reading to the end.
+func (c actionChoice) label() string {
+	l := c.caption()
+	if cls := safe(c.act.Class); cls != "" {
+		l += "  [" + cls + "]"
+	}
 	if c.act.Destructive {
-		l += "  [destructive]"
+		l = "! " + l
 	}
 	return l
 }
@@ -117,7 +128,7 @@ type detailActionPreviewMsg struct {
 	act   actions.Action
 	what  string
 	label string
-	link  string
+	link  linkRef
 	plan  *session.Plan
 	err   error
 }
@@ -125,9 +136,24 @@ type detailActionPreviewMsg struct {
 type detailActionResultMsg struct {
 	gen  int64
 	what string
-	link string // the target type of a removed link; its cached rows are stale
+	link linkRef // the link a bind or unbind changed; both ends' cached links are stale
 	res  actions.Result
 	err  error
+}
+
+// linkRef is the other end of a link an action adds or removes: its graph type
+// (the Associations target it lives under) and its ID. The zero value is an
+// action that changes no link.
+type linkRef struct{ target, id string }
+
+// linkOf is the link a chosen action changes: the graph and membership writes
+// (bind, unbind, add to group) and nothing else.
+func linkOf(c actionChoice, id string) linkRef {
+	switch c.act.Name {
+	case "bind", "unbind", "add-to-group":
+		return linkRef{target: graph.APITarget(c.kind), id: id}
+	}
+	return linkRef{}
 }
 
 // actionPick is a target chosen in the picker, consumed when the detail screen
@@ -228,7 +254,7 @@ func (d *DetailScreen) chooserView(top []string, w int) string {
 func (d *DetailScreen) chooseAction(c actionChoice) tea.Cmd {
 	d.chooser = nil
 	if c.kind == "" {
-		return d.startPreview(c.act, c.act.Label, c.label(), "")
+		return d.startPreview(c.act, c.act.Label, c.caption(), linkRef{})
 	}
 	e, ok := targetEntry(c.kind)
 	if !ok {
@@ -245,22 +271,23 @@ func (d *DetailScreen) chooseAction(c actionChoice) tea.Cmd {
 
 // Reveal starts the review of an action whose target was just picked.
 func (d *DetailScreen) Reveal() tea.Cmd {
+	links := d.syncLinks()
 	p := d.actPick
 	d.actPick = nil
 	if p == nil || d.data == nil {
-		return nil
+		return links
 	}
 	who := safe(p.name)
 	if who == "" {
 		who = safe(p.id)
 	}
 	act := p.choice.act.WithTarget(actions.Target{Kind: p.choice.kind, ID: p.id})
-	return d.startPreview(act, p.choice.act.Label, p.choice.label()+" ("+who+")", "")
+	return tea.Batch(links, d.startPreview(act, p.choice.act.Label, p.choice.caption()+" ("+who+")", linkOf(p.choice, p.id)))
 }
 
 // startPreview reads what the action needs and builds its plan. It writes
 // nothing; the plan then goes to the confirmation.
-func (d *DetailScreen) startPreview(act actions.Action, label, caption, link string) tea.Cmd {
+func (d *DetailScreen) startPreview(act actions.Action, label, caption string, link linkRef) tea.Cmd {
 	if act.Preview == nil {
 		return writeBlockedFlash(d.session, "this action has no review step")
 	}
@@ -297,7 +324,7 @@ func (d *DetailScreen) actionPreviewed(m detailActionPreviewMsg) tea.Cmd {
 
 // runAction is the confirmation callback for an action, run only after the plan
 // was authorized for the exact reviewed action.
-func (d *DetailScreen) runAction(act actions.Action, label, link string, a session.Action) {
+func (d *DetailScreen) runAction(act actions.Action, label string, link linkRef, a session.Action) {
 	d.ran = true
 	if len(a.Targets) != 1 || a.Targets[0] != d.id {
 		d.pending = d.writeBlocked(fmt.Errorf("the target changed after review; plan again"))
@@ -364,10 +391,11 @@ func (d *DetailScreen) actionDone(m detailActionResultMsg) tea.Cmd {
 	}
 	cmds := []tea.Cmd{flashCmd(text, sev)}
 	if status != actions.StatusFailed {
-		if m.link != "" {
-			// The object is unchanged; only its link list is stale.
-			link := m.link
-			cmds = append(cmds, func() tea.Msg { return detailRefreshLinksMsg{target: link} })
+		if m.link.target != "" {
+			// The object is unchanged; only its links are stale, at both ends.
+			d.invalidateLink(m.link)
+			target := m.link.target
+			cmds = append(cmds, func() tea.Msg { return detailRefreshLinksMsg{target: target} })
 		} else {
 			cmds = append(cmds, func() tea.Msg { return tui.RefreshListMsg{} })
 		}
@@ -411,7 +439,7 @@ func (d *DetailScreen) removeLink() tea.Cmd {
 	if !ok {
 		return d.removeLinkBlocked()
 	}
-	return d.startPreview(act, "Remove link", what, d.assocTargets[d.assocTargetIdx])
+	return d.startPreview(act, "Remove link", what, linkRef{target: d.assocTargets[d.assocTargetIdx], id: component.ExtractID(d.assocTable.SelectedRow(), "id")})
 }
 
 // removeLinkBlocked explains why D does nothing here, and that it never deletes.
@@ -423,6 +451,8 @@ func (d *DetailScreen) removeLinkBlocked() tea.Cmd {
 		return writeBlockedFlash(d.session, "")
 	case d.assocTable.SelectedRow() == nil:
 		return teach("Remove link: select an association first (D never deletes the object)")()
+	case d.isMembershipTarget():
+		return teach("Group membership is not removed here (D never deletes the object): use jc groups remove-member")()
 	}
 	return teach("Remove link is not available for this relationship (D never deletes the object)")()
 }

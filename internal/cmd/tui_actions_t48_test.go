@@ -50,8 +50,12 @@ func TestT48CommandsRunPlanShowsTarget(t *testing.T) {
 		if d.Count != 1 {
 			t.Errorf("%s: Count = %d, want 1 (the second target is display-only)", tc.name, d.Count)
 		}
-		if d.Phrase != "Update Agents" {
-			t.Errorf("%s: typed phrase changed to %q", tc.name, d.Phrase)
+		// T-5.6: the phrase names the command and what it runs on, the same label the plan shows.
+		if want := "run Update Agents on " + tc.label; d.Phrase != want {
+			t.Errorf("%s: typed phrase %q, want %q", tc.name, d.Phrase, want)
+		}
+		if !strings.Contains(d.Targets[1], d.Phrase[strings.LastIndex(d.Phrase, " on ")+4:]) {
+			t.Errorf("%s: phrase target is not the AlsoShow label %q", tc.name, d.Targets[1])
 		}
 		v := planView(t, s, plan)
 		for _, want := range []string{cC, tc.id, tc.label} {

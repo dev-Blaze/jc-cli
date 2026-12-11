@@ -46,7 +46,7 @@ func (v PlanView) View() string {
 		if joined == "" {
 			joined = "unknown"
 		}
-		pinned = []string{clip(fmt.Sprintf("Target: %s | Org: %s | Count: %d", joined, field(d.Org), d.Count))}
+		pinned = []string{clip(fmt.Sprintf("Org: %s | Count: %d | Target: %s", field(d.Org), d.Count, joined))}
 		if d.Class == "destructive" && height > 2 {
 			pinned = append(pinned, clip("WARNING: Destructive action"))
 		}
