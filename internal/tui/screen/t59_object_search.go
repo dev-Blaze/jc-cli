@@ -129,7 +129,8 @@ func (s *ObjectSearch) Start(query string) tea.Cmd {
 					break
 				}
 				var data map[string]any
-				if json.Unmarshal(row, &data) != nil {
+				if err := json.Unmarshal(row, &data); err != nil {
+					msg.Err = errors.Join(msg.Err, err)
 					continue
 				}
 				id := objectSearchString(data, "id", "_id")

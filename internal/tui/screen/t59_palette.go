@@ -47,10 +47,19 @@ func (p *PaletteScreen) reset() {
 	p.palette.Loading = false
 	p.palette.Err = nil
 	sources, _ := PaletteDestinations(p.entries, p.sess)
-	items := []component.PaletteItem[paletteChoice]{{Label: "Dashboard", Value: paletteChoice{dashboard: true}}, {Label: "SSO last 24h", Value: paletteChoice{sso: true}}}
+	items := []component.PaletteItem[paletteChoice]{{Label: "Dashboard", Value: paletteChoice{dashboard: true}}}
+	if _, ok := p.resolver.Entry("insights"); ok {
+		items = append(items, component.PaletteItem[paletteChoice]{Label: "SSO last 24h", Value: paletteChoice{sso: true}})
+	}
 	if p.recents != nil {
 		for _, d := range p.recents.List(p.sess) {
-			items = append(items, component.PaletteItem[paletteChoice]{Label: d.Label, Detail: "Recent", Search: d.Label + " " + d.Resource, Value: paletteChoice{destination: d}})
+			label := d.Label
+			if label == "" {
+				if e, ok := p.resolver.Entry(d.Resource); ok {
+					label = e.DisplayName
+				}
+			}
+			items = append(items, component.PaletteItem[paletteChoice]{Label: label, Detail: "Recent", Search: label + " " + d.Resource, Value: paletteChoice{destination: d}})
 		}
 	}
 	for _, s := range sources {
