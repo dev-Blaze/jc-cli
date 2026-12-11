@@ -4,15 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -46,11 +51,14 @@ var patchOSOrder = []string{"macOS", "iOS", "Windows", "Linux", "Android"}
 // grouped by platform (KLA-481) — the TUI face of JumpCloud patch
 // management, which has no dedicated API: it IS these policies.
 type PatchPoliciesListScreen struct {
+	session *session.Session
 	rows    []patchPolicyRow
-	cursor  int
+	list    *component.PickList[patchPolicyRow]
 	loading bool
-	err     string
+	loaded  bool
+	loadErr error
 	spinner spinner.Model
+	frame   int
 
 	width, height int
 }
@@ -73,10 +81,27 @@ func NewPatchPoliciesListScreen() *PatchPoliciesListScreen {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = style.Spinner
-	return &PatchPoliciesListScreen{spinner: sp, loading: true}
+	s := &PatchPoliciesListScreen{spinner: sp, loading: true}
+	s.list = component.NewPickList(component.PickListOptions[patchPolicyRow]{
+		ID:      func(r patchPolicyRow) string { return r.ID },
+		Search:  func(r patchPolicyRow) string { return safe(r.Name) + " " + r.Template + " " + r.OS },
+		Section: func(r patchPolicyRow) string { return r.OS },
+		Row: func(r patchPolicyRow) json.RawMessage {
+			b, _ := json.Marshal(map[string]string{"name": safe(r.Name), "template": safe(r.Template)})
+			return b
+		},
+		Specs: []component.Column{
+			{Key: "name", Title: "POLICY", MinWidth: 14, Flex: 3},
+			{Key: "template", Title: "TEMPLATE", MinWidth: 12, Flex: 2},
+		},
+		Noun: "OS-update policies",
+	})
+	return s
 }
 
 func (s *PatchPoliciesListScreen) Title() string { return "Patch Management" }
+
+func (s *PatchPoliciesListScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *PatchPoliciesListScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
@@ -130,6 +155,14 @@ func (s *PatchPoliciesListScreen) loadCmd() tea.Cmd {
 	}
 }
 
+func (s *PatchPoliciesListScreen) refresh() tea.Cmd {
+	if s.loading {
+		return nil
+	}
+	s.loading, s.loadErr = true, nil
+	return tea.Batch(s.spinner.Tick, s.loadCmd())
+}
+
 func (s *PatchPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -139,100 +172,96 @@ func (s *PatchPoliciesListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s.loading {
 			var cmd tea.Cmd
 			s.spinner, cmd = s.spinner.Update(m)
+			s.frame++
 			return s, cmd
 		}
 		return s, nil
 	case loadPatchPoliciesMsg:
 		s.loading = false
 		if m.err != nil {
-			s.err = m.err.Error()
+			s.loadErr, s.loaded, s.rows = m.err, false, nil
+			s.list.SetItems(nil)
 			return s, nil
 		}
-		s.rows = m.rows
-		s.cursor = clampScroll(s.cursor, len(s.rows))
+		s.loadErr, s.loaded, s.rows = nil, true, m.rows
+		s.list.SetItems(m.rows)
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "r":
-			if !s.loading {
-				s.loading, s.err = true, ""
-				return s, tea.Batch(s.spinner.Tick, s.loadCmd())
-			}
-		case "up", "k":
-			if s.cursor > 0 {
-				s.cursor--
-			}
-		case "down", "j":
-			if s.cursor < len(s.rows)-1 {
-				s.cursor++
-			}
-		case "enter":
-			if s.cursor < len(s.rows) {
-				row := s.rows[s.cursor]
-				return s, func() tea.Msg {
-					return tui.PushScreenMsg{Screen: NewPatchPolicyDetailScreen(row)}
-				}
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
+		return s, s.list.Update(m)
 	}
 	return s, nil
 }
 
-func (s *PatchPoliciesListScreen) View() string {
-	var b strings.Builder
+func (s *PatchPoliciesListScreen) ready() bool { return s.loaded && s.loadErr == nil && !s.loading }
+
+// TextInputActive is true while the filter has focus.
+func (s *PatchPoliciesListScreen) TextInputActive() bool { return s.ready() && s.list.Filtering() }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *PatchPoliciesListScreen) HelpKeys() string { return hints(s.Bindings()) }
+
+// Bindings are the keys of the current state: loading and the empty or failed
+// tenant offer only what works there.
+func (s *PatchPoliciesListScreen) Bindings() []binding.Binding {
+	back := hid(popCmdFn, nil, "esc")
 	switch {
 	case s.loading:
-		fmt.Fprintln(&b, s.spinner.View()+" Loading OS-update policies...")
-	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "+s.err))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("r retry · Esc back"))
+		return []binding.Binding{back}
+	case s.loadErr != nil || !s.loaded:
+		return []binding.Binding{adv(groupAct, 90, "r", "retry", []string{"r"}, s.refresh, nil), back}
 	case len(s.rows) == 0:
-		fmt.Fprintln(&b, style.Subtitle.Render("No OS-update policies on this tenant."))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  Create them in the Admin Portal (Policy Management) or with")
-		fmt.Fprintln(&b, "  `jc policies create` using an OS-update template — e.g.")
-		fmt.Fprintln(&b, "  system_updates_windows, automatic_macOS_updates_darwin_ddm.")
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("r refresh · Esc back"))
-	default:
-		fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf("%d OS-update policies", len(s.rows))))
-		fmt.Fprintln(&b)
-		var lines []string
-		focusLine := 0
-		lastOS := ""
-		for i, r := range s.rows {
-			if r.OS != lastOS {
-				lines = append(lines, style.SectionHeader.Render(r.OS))
-				lastOS = r.OS
-			}
-			line := fmt.Sprintf("%-40s %s", truncTUI(r.Name, 40), r.Template)
-			if i == s.cursor {
-				lines = append(lines, style.SelectedRow.Render("> "+line))
-				focusLine = len(lines) - 1
-			} else {
-				lines = append(lines, "  "+line)
-			}
-		}
-		fmt.Fprintln(&b, renderWindowed(lines, focusLine, s.height, 4))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("Enter detail · r refresh · Esc back"))
+		return []binding.Binding{adv(groupAct, 90, "r", "refresh", []string{"r"}, s.refresh, nil), back}
 	}
-	return b.String()
+	bs := t58PickBindings(s.list, "detail", func(r patchPolicyRow) tea.Cmd {
+		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewPatchPolicyDetailScreen(r)} }
+	})
+	return append(bs, adv(groupAct, 50, "r", "refresh", []string{"r"}, s.refresh, func() bool { return !s.list.Filtering() }))
+}
+
+func (s *PatchPoliciesListScreen) View() string {
+	w, h := t58Size(s.width, s.height)
+	switch {
+	case s.loading || !s.loaded && s.loadErr == nil:
+		return t58Loading(w, h, "OS-update policies", s.frame)
+	case s.loadErr != nil:
+		p := component.ErrorPanel{Width: w, Height: h, Err: s.loadErr, Actions: []key.Binding{t58Retry()}}
+		if s.session != nil {
+			hs := s.session.Hosts()
+			p.Host, p.Region = hs.V2, hs.Region
+		}
+		return p.View()
+	case len(s.rows) == 0:
+		guide := []string{
+			"Create them in the Admin Portal (Policy Management) or with",
+			"`jc policies create` using an OS-update template, for example",
+			"system_updates_windows or automatic_macOS_updates_darwin_ddm.",
+		}
+		room := max(h-len(guide)-1, 0)
+		out := component.Empty{Width: w, Height: room, Noun: "OS-update policies"}.View()
+		for _, g := range guide[:min(len(guide), max(h-room, 0))] {
+			out += "\n" + style.DimRow.Render(cellTrunc(g, w))
+		}
+		return strings.TrimLeft(out, "\n")
+	}
+	s.list.Width, s.list.Height = w, max(h-1, 0)
+	return style.Subtitle.Render(cellTrunc(fmt.Sprintf("%d OS-update policies", len(s.rows)), w)) + "\n" + s.list.View()
 }
 
 // PatchPolicyDetailScreen fetches one policy and renders its
 // configured values generically — patch templates carry flat
 // configFields (no base64 payloads to decode).
 type PatchPolicyDetailScreen struct {
+	session *session.Session
 	row     patchPolicyRow
 	loading bool
-	err     string
+	loadErr error
 	values  []patchPolicyValue
 	spinner spinner.Model
-	scroll  int
+	frame   int
+	pager   t58Pager
 
 	width, height int
 }
@@ -255,7 +284,9 @@ func NewPatchPolicyDetailScreen(row patchPolicyRow) *PatchPolicyDetailScreen {
 	return &PatchPolicyDetailScreen{row: row, spinner: sp, loading: true}
 }
 
-func (s *PatchPolicyDetailScreen) Title() string { return "Patch policy: " + s.row.Name }
+func (s *PatchPolicyDetailScreen) Title() string { return "Patch policy: " + safe(s.row.Name) }
+
+func (s *PatchPolicyDetailScreen) SetSession(v *session.Session) { s.session = v }
 
 func (s *PatchPolicyDetailScreen) Init() tea.Cmd {
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
@@ -270,7 +301,7 @@ func (s *PatchPolicyDetailScreen) loadCmd() tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		raw, err := client.Get(ctx, "/policies/"+id)
+		raw, err := client.Get(ctx, "/policies/"+url.PathEscape(id))
 		if err != nil {
 			return loadPatchPolicyDetailMsg{err: err}
 		}
@@ -295,6 +326,26 @@ func (s *PatchPolicyDetailScreen) loadCmd() tea.Cmd {
 	}
 }
 
+func (s *PatchPolicyDetailScreen) retry() tea.Cmd {
+	if s.loading {
+		return nil
+	}
+	s.loading, s.loadErr = true, nil
+	return tea.Batch(s.spinner.Tick, s.loadCmd())
+}
+
+// Bindings: scrolling only when the body overflows, retry only after a failure.
+func (s *PatchPolicyDetailScreen) Bindings() []binding.Binding {
+	bs := []binding.Binding{hid(popCmdFn, nil, "esc")}
+	if s.loadErr != nil && !s.loading {
+		return append(bs, adv(groupAct, 90, "r", "retry", []string{"r"}, s.retry, nil))
+	}
+	return append(s.pager.bindings(), bs...)
+}
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *PatchPolicyDetailScreen) HelpKeys() string { return hints(s.Bindings()) }
+
 func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -304,54 +355,43 @@ func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if s.loading {
 			var cmd tea.Cmd
 			s.spinner, cmd = s.spinner.Update(m)
+			s.frame++
 			return s, cmd
 		}
 		return s, nil
 	case loadPatchPolicyDetailMsg:
 		s.loading = false
-		s.values = m.values
-		if m.err != nil {
-			s.err = m.err.Error()
-		}
+		s.values, s.loadErr = m.values, m.err
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "up", "k":
-			s.scroll = clampScroll(s.scroll-1, len(s.values))
-		case "down", "j":
-			s.scroll = clampScroll(s.scroll+1, len(s.values))
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
 func (s *PatchPolicyDetailScreen) View() string {
-	var b strings.Builder
-	fmt.Fprintln(&b, style.Subtitle.Render(fmt.Sprintf("%s — %s (%s)", s.row.Name, s.row.OS, s.row.Template)))
-	fmt.Fprintln(&b)
+	w, h := t58Size(s.width, s.height)
+	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s — %s (%s)", safe(s.row.Name), safe(s.row.OS), safe(s.row.Template)), w))
+	body := max(h-1, 0)
 	switch {
 	case s.loading:
-		fmt.Fprintln(&b, s.spinner.View()+" Loading policy values...")
-	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "+s.err))
-	case len(s.values) == 0:
-		fmt.Fprintln(&b, "  No configured values (template defaults apply).")
-	default:
-		fmt.Fprintln(&b, style.SectionHeader.Render("Configured values"))
-		lines := make([]string, 0, len(s.values))
-		for _, v := range s.values {
-			val := v.Value
-			if len(val) > 100 {
-				val = val[:100] + "…"
-			}
-			lines = append(lines, fmt.Sprintf("  %-42s %s", v.Name, val))
+		return head + "\n" + t58Loading(w, body, "policy values", s.frame)
+	case s.loadErr != nil:
+		p := component.ErrorPanel{Width: w, Height: body, Err: s.loadErr, Actions: []key.Binding{t58Retry()}}
+		if s.session != nil {
+			hs := s.session.Hosts()
+			p.Host, p.Region = hs.V2, hs.Region
 		}
-		// chrome: title + blank + section header + footer blank + footer = 5
-		fmt.Fprintln(&b, renderWindowed(lines, s.scroll, s.height, 5))
+		return head + "\n" + p.View()
+	case len(s.values) == 0:
+		return head + "\n" + style.DimRow.Render(cellTrunc("  No configured values (template defaults apply).", w))
 	}
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · Esc back"))
-	return b.String()
+	lines := []string{style.SectionHeader.Render("Configured values")}
+	for _, v := range s.values {
+		lines = append(lines, t58Wrapped(v.Name, v.Value, w)...)
+	}
+	s.pager.set(lines)
+	return head + "\n" + s.pager.render(w, body)
 }

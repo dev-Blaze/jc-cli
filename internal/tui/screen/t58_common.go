@@ -36,8 +36,13 @@ type t58Pager struct {
 	rows  int // body rows of the last render (0 before the first)
 }
 
+// set replaces the body. A styled heading may span rows, so entries are split
+// into their physical lines: the pager measures what it draws.
 func (p *t58Pager) set(lines []string) {
-	p.lines = lines
+	p.lines = p.lines[:0:0]
+	for _, l := range lines {
+		p.lines = append(p.lines, strings.Split(l, "\n")...)
+	}
 	p.scroll(0)
 }
 
@@ -100,4 +105,24 @@ func t58Wrapped(label, value string, w int) []string {
 // t58Frame is the loading frame counter shared by the screens.
 func t58Loading(w, h int, noun string, frame int) string {
 	return component.Loading{Width: w, Height: h, Noun: noun, Frame: frame}.View()
+}
+
+// t58PickBindings adapts a PickList's keys for a host screen: Enter opens the
+// focused item (also straight from the filter prompt), and esc leaves once
+// there is no filter left to clear. The list's other keys are used as they are.
+func t58PickBindings[T any](pl *component.PickList[T], desc string, open func(T) tea.Cmd) []binding.Binding {
+	has := func() bool { _, ok := pl.Selected(); return ok }
+	var out []binding.Binding
+	for _, b := range pl.Bindings() {
+		if ks := b.Key.Keys(); len(ks) > 0 && ks[0] == "enter" {
+			b = adv(groupNav, 90, "enter", desc, []string{"enter"}, func() tea.Cmd {
+				if it, ok := pl.Selected(); ok {
+					return open(it)
+				}
+				return nil
+			}, has)
+		}
+		out = append(out, b)
+	}
+	return append(out, hid(popCmdFn, func() bool { return !pl.Filtering() && pl.Filter() == "" }, "esc"))
 }

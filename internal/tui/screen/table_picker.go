@@ -46,21 +46,9 @@ func (t *TablePickerScreen) TextInputActive() bool { return t.list.Filtering() }
 // HelpKeys is the legacy hint string, derived from Bindings.
 func (t *TablePickerScreen) HelpKeys() string { return hints(t.Bindings()) }
 
-// Bindings are the list's own keys, with Enter opening the table (also straight
-// from the filter) and esc leaving once there is no filter to clear.
+// Bindings are the list's own keys, with Enter opening the table.
 func (t *TablePickerScreen) Bindings() []binding.Binding {
-	open := func() tea.Cmd { return t.selectTable() }
-	has := func() bool { _, ok := t.list.Selected(); return ok }
-	var out []binding.Binding
-	for _, b := range t.list.Bindings() {
-		if len(b.Key.Keys()) > 0 && b.Key.Keys()[0] == "enter" {
-			// One Enter opens the focused table, also straight from the filter.
-			b.Handler, b.Key = open, adv(groupNav, 0, "enter", "open", []string{"enter"}, nil, nil).Key
-			b.Enabled, b.Priority, b.Group = has, 90, groupNav
-		}
-		out = append(out, b)
-	}
-	return append(out, hid(popCmdFn, func() bool { return !t.list.Filtering() && t.list.Filter() == "" }, "esc"))
+	return t58PickBindings(t.list, "open", func(name string) tea.Cmd { return t.open(name) })
 }
 
 func (t *TablePickerScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -79,10 +67,13 @@ func (t *TablePickerScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (t *TablePickerScreen) selectTable() tea.Cmd {
-	tableName, ok := t.list.Selected()
-	if !ok {
-		return nil
+	if tableName, ok := t.list.Selected(); ok {
+		return t.open(tableName)
 	}
+	return nil
+}
+
+func (t *TablePickerScreen) open(tableName string) tea.Cmd {
 	entry := t.entry
 	entry.ListEndpoint = "/systeminsights/" + tableName
 	entry.DisplayName = "System Insights: " + tableName

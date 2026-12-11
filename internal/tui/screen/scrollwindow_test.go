@@ -194,14 +194,14 @@ func TestNewScreens_FooterVisibleShortTerminal(t *testing.T) {
 	}
 	dd := NewDirectoryDetailScreen(directoryRow{Name: "d", Type: "office_365", Health: "error: x", Raw: big})
 	dd.Update(tea.WindowSizeMsg{Width: 100, Height: 8})
-	if !strings.Contains(dd.View(), "Esc back") {
-		t.Errorf("directory detail footer clipped on short terminal:\n%s", dd.View())
+	if n := strings.Count(dd.View(), "\n") + 1; n > 8 || !strings.Contains(dd.View(), "of ") {
+		t.Errorf("directory detail must fit 8 rows and show its position (%d rows):\n%s", n, dd.View())
 	}
 	// Scroll down should not panic and footer stays.
 	for i := 0; i < 80; i++ {
 		dd.Update(tea.KeyMsg{Type: tea.KeyDown})
 	}
-	if !strings.Contains(dd.View(), "Esc back") {
-		t.Errorf("footer lost after scrolling")
+	if v := dd.View(); strings.Count(v, "\n")+1 > 8 || !strings.Contains(v, "of ") {
+		t.Errorf("position line lost after scrolling:\n%s", v)
 	}
 }
