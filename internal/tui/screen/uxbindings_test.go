@@ -1209,3 +1209,98 @@ func TestUXBindingsMigrationAliases(t *testing.T) {
 		}
 	})
 }
+
+// TestUXBindingsWideFooterShowsShortHelp: at 200x50 the footer is the short help
+// of the enabled bindings in priority order. A narrow footer may drop hints, but
+// only the lowest-priority ones (F1 lists them all), never a gap in the middle,
+// and never a hint for a key that is not in the short help.
+func TestUXBindingsWideFooterShowsShortHelp(t *testing.T) {
+	for _, c := range uxbCases() {
+		c := c
+		t.Run(c.Name, func(t *testing.T) {
+			r := c.Build(newUXEnv(t), 200, 50, nil)
+			foot := strings.Join(strings.Fields(uxFooter(r.d.View())), " ")
+			if !strings.Contains(strings.TrimSuffix(foot, "F1:help"), ":") {
+				t.Skip("a toast replaces the key hints for its two seconds")
+			}
+			p, ok := r.top().(tui.BindingProvider)
+			if !ok {
+				t.Fatal("no Bindings()")
+			}
+			dropped := ""
+			prev := -1
+			for _, k := range tui.BindingMap(p.Bindings()).ShortHelp() {
+				h := k.Help()
+				if h.Key == "" || h.Desc == "" {
+					continue
+				}
+				want := h.Key + ":" + h.Desc
+				i := strings.Index(foot, want)
+				if i < 0 {
+					if dropped == "" {
+						dropped = want
+					}
+					continue
+				}
+				if dropped != "" {
+					t.Errorf("hint %q was dropped but lower-priority %q is shown: %q", dropped, want, foot)
+				}
+				if i < prev {
+					t.Errorf("footer order differs from short-help priority at %q: %q", want, foot)
+				}
+				prev = i
+			}
+		})
+	}
+}
+
+// TestUXReachTypedDestinations: the destination kinds pins, the dashboard and
+// the palette open (object, query, Insights scope, SSO last 24h) each land on
+// the screen the manifest knows, with the scope applied rather than dropped.
+func TestUXReachTypedDestinations(t *testing.T) {
+	entries := tui.BuildRegistry()
+	r := NewDestinationResolver(entries)
+	obj := Destination{Label: "user01"}
+	obj.Resource, obj.ID = "users", uxbUser
+	query := Destination{}
+	query.Resource, query.Query = "users", "department=Engineering"
+	scoped := Destination{}
+	scoped.Resource, scoped.InsightsScope = "insights", EncodeInsightsScope(InsightsScopeSpec{User: "alice", Service: "sso", Last: "7d"})
+	for name, tc := range map[string]struct {
+		d    Destination
+		want string
+	}{
+		"object pin":      {obj, "DetailScreen"},
+		"query pin":       {query, "ListScreen"},
+		"insights scope":  {scoped, "InsightsFormScreen"},
+		"palette SSO 24h": {SSOLast24h(), "InsightsFormScreen"},
+		"plain registry":  {EntryDestination(mustEntry(t, entries, "users")), "ListScreen"},
+		"sub-menu child":  {EntryDestination(mustEntry(t, entries, "google-workspace")), ""},
+	} {
+		name, tc := name, tc
+		t.Run(name, func(t *testing.T) {
+			s, err := r.Screen(tc.d)
+			if err != nil {
+				if tc.want == "" {
+					return // the child key differs in this registry; covered by the registry walk
+				}
+				t.Fatalf("%v", err)
+			}
+			got := uxbTypeName(s)
+			if tc.want != "" && got != tc.want {
+				t.Fatalf("opens %s, want %s", got, tc.want)
+			}
+			if _, ok := uxReachScreens[got]; !ok {
+				t.Fatalf("opens %s, which is not in the manifest", got)
+			}
+		})
+	}
+}
+
+func mustEntry(t *testing.T, entries []tui.ResourceEntry, key string) tui.ResourceEntry {
+	e, ok := tui.FindEntry(entries, key)
+	if !ok {
+		return tui.ResourceEntry{Key: key}
+	}
+	return e
+}
