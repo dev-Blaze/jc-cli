@@ -110,7 +110,7 @@ func TestT54MFAScrollKeepsNoteVisible(t *testing.T) {
 	t54MFARoutes(e)
 	d := uxNested(e, 80, 24, NewMFAOverviewScreen(), true)
 	top := d.View()
-	for _, want := range []string{"Admin Portal-only", "j/k scroll", "lines 1-"} {
+	for _, want := range []string{"Admin Portal-only", "j:down", "lines 1-"} {
 		if !strings.Contains(top, want) {
 			t.Errorf("view lacks %q:\n%s", want, top)
 		}

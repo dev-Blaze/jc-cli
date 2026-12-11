@@ -165,7 +165,12 @@ func TestT36DetailBindingsByTabAndMode(t *testing.T) {
 	}
 	d.Key("tab")
 	d.Key("D")
-	if has("D", "delete") || !has("enter", "check name") || !has("esc", "cancel") {
+	// Enter has nothing to check until a character is typed.
+	if has("D", "delete") || has("enter", "check name") || !has("esc", "cancel") {
 		t.Fatalf("typed-name prompt wrong: %s", detail.HelpKeys())
+	}
+	d.Key("x")
+	if !has("enter", "check name") || !has("esc", "cancel") {
+		t.Fatalf("typed-name prompt with input wrong: %s", detail.HelpKeys())
 	}
 }

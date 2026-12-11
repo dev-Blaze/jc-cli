@@ -583,7 +583,7 @@ func TestT42PromptAndFooterFit80Columns(t *testing.T) {
 func TestT42HorizontalScroll(t *testing.T) {
 	_, _, l, d := t42Setup(t, 30, 60, 24)
 	v := d.View()
-	if !strings.Contains(v, "columns shown · h/l scroll") || l.hiddenRight() == 0 {
+	if !strings.Contains(v, "columns shown") || !strings.Contains(v, "l:cols") || l.hiddenRight() == 0 {
 		t.Fatalf("hidden columns not reported:\n%s", v)
 	}
 	header := func(v string) string {
