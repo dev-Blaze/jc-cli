@@ -19,6 +19,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/resolve"
 	"github.com/TheJumpCloud/jc-cli/internal/schema"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	"github.com/TheJumpCloud/jc-cli/internal/workflow"
@@ -136,7 +137,20 @@ type WorkflowAuthoringScreen struct {
 	created string
 	err     string
 
+	// pick is a choice made in a picker, applied when this screen is revealed
+	// again. The picker callback runs inside the picker's Update, never in a
+	// Cmd goroutine, so the choice is recorded here rather than by a Cmd.
+	pick *wfPick
+
+	pg t53Pager
+
 	width, height int
+}
+
+// wfPick is one picker answer: row >= 0 fills that placeholder row, -1 is the role.
+type wfPick struct {
+	row      int
+	id, name string
 }
 
 // NewBlankWorkflowAuthoringScreen starts the same flow from a scaffold rather
@@ -155,7 +169,7 @@ func NewBlankWorkflowAuthoringScreen() *WorkflowAuthoringScreen {
 
 func NewWorkflowAuthoringScreen(t workflow.Template) *WorkflowAuthoringScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
 
 	ti := textinput.New()
@@ -170,6 +184,7 @@ func NewWorkflowAuthoringScreen(t workflow.Template) *WorkflowAuthoringScreen {
 		dsl:      t.DSL,
 		name:     t.Name,
 	}
+	s.pg.src = s.bodyLines
 	s.buildRows()
 	return s
 }
@@ -195,7 +210,8 @@ func (s *WorkflowAuthoringScreen) buildRows() {
 	}
 }
 
-func (s *WorkflowAuthoringScreen) Title() string { return "New workflow" }
+// Title matches the Home label family ("Workflow Templates" opens this).
+func (s *WorkflowAuthoringScreen) Title() string { return "New Workflow" }
 
 func (s *WorkflowAuthoringScreen) Dispose() {
 	if s.editorPath != "" {
@@ -211,30 +227,117 @@ func (s *WorkflowAuthoringScreen) TextInputActive() bool {
 // Confirming reports the side-effect confirmation, which owns the next key.
 func (s *WorkflowAuthoringScreen) Confirming() bool { return s.stage == wfAuthorStageConfirmRisk }
 
-// HelpKeys mirrors the stage footer into the status bar, so the keys are in
-// both places an operator might look.
-func (s *WorkflowAuthoringScreen) HelpKeys() string {
+// Busy is the create in flight: leaving would drop its result.
+func (s *WorkflowAuthoringScreen) Busy() bool { return s.stage == wfAuthorStageCreating }
+
+// Dirty is true while the operator holds work a leave would discard: a renamed
+// workflow, any answered placeholder, a raw-DSL edit or a chosen role. A finished
+// or failed create holds nothing.
+func (s *WorkflowAuthoringScreen) Dirty() bool {
 	switch s.stage {
+	case wfAuthorStageDone, wfAuthorStageFailed, wfAuthorStageCreating:
+		return false
 	case wfAuthorStageName:
-		return "enter:continue  esc:cancel"
-	case wfAuthorStageFill:
-		return "enter:choose  c:continue"
-	case wfAuthorStageFreeText:
-		return "enter:accept  esc:back"
-	case wfAuthorStageReview:
-		if s.result.OK() && writable(s.session) {
-			return "enter:create  e:edit raw DSL"
-		}
-		return "e:edit raw DSL"
-	case wfAuthorStageConfirmRisk:
-		return "y:create anyway  n:back"
+		return strings.TrimSpace(s.input.Value()) != s.template.Name
 	}
-	return ""
+	if s.roleID != "" || string(s.dsl) != string(s.template.DSL) || s.name != s.template.Name {
+		return true
+	}
+	for _, r := range s.rows {
+		if r.Filled() {
+			return true
+		}
+	}
+	return false
 }
+
+// HelpKeys mirrors the stage footer, derived from Bindings.
+func (s *WorkflowAuthoringScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *WorkflowAuthoringScreen) Init() tea.Cmd {
 	s.input.Focus()
 	return tea.Batch(s.spinner.Tick, textinput.Blink)
+}
+
+// Reveal applies the picker's answer (or notices that none was given) once the
+// picker has been popped.
+func (s *WorkflowAuthoringScreen) Reveal() tea.Cmd {
+	p := s.pick
+	s.pick = nil
+	switch s.stage {
+	case wfAuthorStagePickerOpen:
+		s.stage = wfAuthorStageFill
+		if p != nil && p.row >= 0 && p.row < len(s.rows) {
+			s.rows[p.row].Value, s.rows[p.row].Display = p.id, p.name
+			if p.name == "" {
+				s.rows[p.row].Display = p.id
+			}
+		}
+	case wfAuthorStageRole:
+		if p == nil || p.row != -1 {
+			// The role picker was dismissed: nothing was chosen, so go back to fill.
+			s.stage = wfAuthorStageFill
+			s.err = "no execution role chosen"
+			return nil
+		}
+		s.roleID, s.roleName = p.id, p.name
+		s.err = ""
+		s.validate()
+		s.stage = wfAuthorStageReview
+		s.pg.off = 0
+	}
+	return nil
+}
+
+func (s *WorkflowAuthoringScreen) canCreate() bool {
+	return s.result.OK() && writable(s.session)
+}
+
+func (s *WorkflowAuthoringScreen) Bindings() []binding.Binding {
+	back := func() tea.Cmd { return popCmd() }
+	switch s.stage {
+	case wfAuthorStageName:
+		return []binding.Binding{
+			adv(groupAct, 100, "enter", "continue", []string{"enter"}, s.acceptName, nil),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil),
+		}
+	case wfAuthorStageFill:
+		return []binding.Binding{
+			adv(groupAct, 100, "enter", "choose", []string{"enter"}, s.answer, func() bool { return len(s.rows) > 0 }),
+			adv(groupAct, 90, "c", "continue", []string{"c"}, s.continueFill, nil),
+			adv(groupNav, 80, "j/k", "move", []string{"j", "down"}, func() tea.Cmd { s.move(1); return nil }, func() bool { return len(s.rows) > 1 }),
+			hid(func() tea.Cmd { s.move(-1); return nil }, nil, "k", "up"),
+			adv(groupNav, 50, "esc", "cancel", []string{"esc"}, back, nil),
+		}
+	case wfAuthorStageFreeText:
+		return []binding.Binding{
+			adv(groupAct, 100, "enter", "accept", []string{"enter"}, s.acceptFreeText, nil),
+			adv(groupNav, 50, "esc", "back", []string{"esc"}, func() tea.Cmd { s.input.Blur(); s.stage = wfAuthorStageFill; return nil }, nil),
+		}
+	case wfAuthorStageReview:
+		bs := []binding.Binding{
+			adv(groupAct, 100, "enter", "create", []string{"enter"}, s.reviewEnter, s.canCreate),
+			// Read-only or invalid: Enter explains instead of silently doing nothing.
+			hid(s.reviewEnter, func() bool { return !s.canCreate() }, "enter"),
+			adv(groupAct, 80, "e", "edit raw DSL", []string{"e"}, func() tea.Cmd { _, c := s.openEditor(); return c }, nil),
+			adv(groupNav, 50, "esc", "back", []string{"esc"}, func() tea.Cmd { s.stage = wfAuthorStageFill; s.pg.off = 0; return nil }, nil),
+		}
+		return append(bs, s.pg.bindings()...)
+	case wfAuthorStageConfirmRisk:
+		bs := []binding.Binding{
+			adv(groupAct, 100, "y", "create anyway", []string{"y"}, s.confirmCreate, nil),
+			adv(groupNav, 90, "n/esc", "back", []string{"n", "esc"}, func() tea.Cmd { s.stage = wfAuthorStageReview; s.pg.off = 0; return nil }, nil),
+		}
+		return append(bs, s.pg.bindings()...)
+	case wfAuthorStageCreating:
+		return []binding.Binding{hid(teach("Creating: wait for it to finish"), nil, "esc")}
+	case wfAuthorStageDone, wfAuthorStageFailed:
+		return []binding.Binding{
+			adv(groupNav, 70, "enter", "back", []string{"enter"}, back, nil),
+			adv(groupNav, 50, "esc", "back", []string{"esc"}, back, nil),
+		}
+	}
+	return nil // a picker or the editor is on top
 }
 
 // pickerEntryForKind maps a placeholder kind to the registry entry whose list
@@ -410,6 +513,7 @@ func (s *WorkflowAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.pg.resize(m.Width, m.Height)
 		return s, nil
 
 	case spinner.TickMsg:
@@ -419,6 +523,7 @@ func (s *WorkflowAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case wfAuthorEditorMsg:
 		s.stage = wfAuthorStageReview
+		s.pg.off = 0
 		if s.editorPath != "" {
 			path := s.editorPath
 			s.editorPath = ""
@@ -439,6 +544,7 @@ func (s *WorkflowAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			s.err = "editor: " + m.err.Error()
 			return s, nil
 		}
+		s.err = ""
 		s.validate()
 		return s, nil
 
@@ -453,141 +559,101 @@ func (s *WorkflowAuthoringScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return s, nil
 
 	case tea.KeyMsg:
-		return s.updateKey(m)
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
+		}
+		if s.TextInputActive() {
+			var cmd tea.Cmd
+			s.input, cmd = s.input.Update(m)
+			return s, cmd
+		}
 	}
 	return s, nil
 }
 
-func (s *WorkflowAuthoringScreen) updateKey(m tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch s.stage {
-	case wfAuthorStageName:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "enter":
-			name := strings.TrimSpace(s.input.Value())
-			if name == "" {
-				s.err = "a workflow needs a name"
-				return s, nil
-			}
-			s.name, s.err = name, ""
-			s.input.Blur()
-			s.stage = wfAuthorStageFill
-			// A template with nothing to fill goes straight to the role.
-			if len(s.rows) == 0 {
-				return s.enterRoleStage()
-			}
-			return s, nil
-		}
-		var cmd tea.Cmd
-		s.input, cmd = s.input.Update(m)
-		return s, cmd
-
-	case wfAuthorStageFreeText:
-		switch m.String() {
-		case "esc":
-			s.input.Blur()
-			s.stage = wfAuthorStageFill
-			return s, nil
-		case "enter":
-			v := strings.TrimSpace(s.input.Value())
-			if v != "" {
-				s.rows[s.cursor].Value = v
-				s.rows[s.cursor].Display = v
-			}
-			s.input.Blur()
-			s.stage = wfAuthorStageFill
-			return s, nil
-		}
-		var cmd tea.Cmd
-		s.input, cmd = s.input.Update(m)
-		return s, cmd
-
-	case wfAuthorStageFill:
-		return s.updateFill(m)
-
-	case wfAuthorStageReview:
-		switch m.String() {
-		case "esc":
-			s.stage = wfAuthorStageFill
-			return s, nil
-		case "e":
-			return s.openEditor()
-		case "enter":
-			if !s.result.OK() {
-				return s, nil
-			}
-			action, err := s.workflowAction()
-			if err == nil {
-				err = s.session.Check(action)
-			}
-			if err != nil {
-				s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
-				return s, nil
-			}
-			s.action = action
-			s.stage = wfAuthorStageConfirmRisk
-			return s, nil
-		}
-		return s, nil
-
-	case wfAuthorStageConfirmRisk:
-		switch m.String() {
-		case "y":
-			var err error
-			s.authorization, err = s.session.Authorize(s.action)
-			if err != nil {
-				s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
-				s.stage = wfAuthorStageReview
-				return s, nil
-			}
-			s.stage = wfAuthorStageCreating
-			return s, tea.Batch(s.spinner.Tick, s.createCmd())
-		case "n", "esc":
-			s.stage = wfAuthorStageReview
-			return s, nil
-		}
-		return s, nil
-
-	case wfAuthorStageDone, wfAuthorStageFailed:
-		if m.String() == "esc" || m.String() == "enter" {
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		}
-		return s, nil
+func (s *WorkflowAuthoringScreen) acceptName() tea.Cmd {
+	name := strings.TrimSpace(s.input.Value())
+	if name == "" {
+		s.err = "a workflow needs a name"
+		return nil
 	}
-	return s, nil
+	s.name, s.err = name, ""
+	s.input.Blur()
+	s.stage = wfAuthorStageFill
+	// A template with nothing to fill goes straight to the role.
+	if len(s.rows) == 0 {
+		_, c := s.enterRoleStage()
+		return c
+	}
+	return nil
 }
 
-func (s *WorkflowAuthoringScreen) updateFill(m tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch m.String() {
-	case "esc":
-		return s, func() tea.Msg { return tui.PopScreenMsg{} }
-	case "up", "k":
-		if s.cursor > 0 {
-			s.cursor--
-		}
-		return s, nil
-	case "down", "j":
-		if s.cursor < len(s.rows)-1 {
-			s.cursor++
-		}
-		return s, nil
-	case "enter":
-		return s.answerCurrentRow()
-	case "c":
-		// Continue to the role once everything is answered.
-		if left := s.unfilled(); len(left) > 0 {
-			s.err = "still to fill: " + strings.Join(left, ", ")
-			return s, nil
-		}
-		s.err = ""
-		return s.enterRoleStage()
+func (s *WorkflowAuthoringScreen) acceptFreeText() tea.Cmd {
+	if v := strings.TrimSpace(s.input.Value()); v != "" {
+		s.rows[s.cursor].Value = v
+		s.rows[s.cursor].Display = v
 	}
-	return s, nil
+	s.input.Blur()
+	s.stage = wfAuthorStageFill
+	return nil
 }
 
-// answerCurrentRow opens a picker for a resolvable marker, or a text prompt
-// for free text.
+func (s *WorkflowAuthoringScreen) move(d int) {
+	s.cursor = max(0, min(s.cursor+d, len(s.rows)-1))
+}
+
+// continueFill goes to the role once everything is answered.
+func (s *WorkflowAuthoringScreen) continueFill() tea.Cmd {
+	if left := s.unfilled(); len(left) > 0 {
+		s.err = "still to fill: " + strings.Join(left, ", ")
+		return nil
+	}
+	s.err = ""
+	_, c := s.enterRoleStage()
+	return c
+}
+
+// reviewEnter moves to the side-effect confirmation, or says why it cannot.
+// Nothing is written here: the create happens only from the confirmation.
+func (s *WorkflowAuthoringScreen) reviewEnter() tea.Cmd {
+	if !s.result.OK() {
+		s.err = "fix the problems listed before creating"
+		return nil
+	}
+	action, err := s.workflowAction()
+	if err == nil {
+		err = s.session.Check(action)
+	}
+	if err != nil {
+		s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
+		return nil
+	}
+	s.err = ""
+	s.action = action
+	s.stage = wfAuthorStageConfirmRisk
+	s.pg.off = 0
+	return nil
+}
+
+// confirmCreate is the explicit lowercase-y decision; it is the only way to a write.
+func (s *WorkflowAuthoringScreen) confirmCreate() tea.Cmd {
+	var err error
+	s.authorization, err = s.session.Authorize(s.action)
+	if err != nil {
+		s.err = fmt.Sprintf("Profile %q blocked write: %v", workflowProfile(s.session), err)
+		s.stage = wfAuthorStageReview
+		return nil
+	}
+	s.stage = wfAuthorStageCreating
+	return tea.Batch(s.spinner.Tick, s.createCmd())
+}
+
+// answer opens a picker for a resolvable marker, or a text prompt for free text.
+func (s *WorkflowAuthoringScreen) answer() tea.Cmd {
+	_, c := s.answerCurrentRow()
+	return c
+}
+
 func (s *WorkflowAuthoringScreen) answerCurrentRow() (tea.Model, tea.Cmd) {
 	if s.cursor >= len(s.rows) {
 		return s, nil
@@ -605,16 +671,13 @@ func (s *WorkflowAuthoringScreen) answerCurrentRow() (tea.Model, tea.Cmd) {
 
 	idx := s.cursor
 	s.stage = wfAuthorStagePickerOpen
+	s.pick = nil
 	picker := NewListScreen(entry).AsPicker(func(id, name string) tea.Cmd {
-		return func() tea.Msg {
-			s.rows[idx].Value = id
-			s.rows[idx].Display = name
-			if name == "" {
-				s.rows[idx].Display = id
-			}
-			s.stage = wfAuthorStageFill
-			return tui.PopScreenMsg{}
-		}
+		// Runs inside the picker's own Update on the UI goroutine. The answer is
+		// recorded and applied by Reveal once the picker is gone; the returned
+		// Cmd only asks for the pop and touches nothing.
+		s.pick = &wfPick{row: idx, id: id, name: name}
+		return popCmd()
 	})
 	return s, func() tea.Msg { return tui.PushScreenMsg{Screen: picker} }
 }
@@ -627,13 +690,10 @@ func (s *WorkflowAuthoringScreen) enterRoleStage() (tea.Model, tea.Cmd) {
 		return s, nil
 	}
 	s.stage = wfAuthorStageRole
+	s.pick = nil
 	picker := NewListScreen(roleEntry()).AsPicker(func(id, name string) tea.Cmd {
-		return func() tea.Msg {
-			s.roleID, s.roleName = id, name
-			s.validate()
-			s.stage = wfAuthorStageReview
-			return tui.PopScreenMsg{}
-		}
+		s.pick = &wfPick{row: -1, id: id, name: name}
+		return popCmd()
 	})
 	return s, func() tea.Msg { return tui.PushScreenMsg{Screen: picker} }
 }
@@ -665,159 +725,156 @@ func (s *WorkflowAuthoringScreen) openEditor() (tea.Model, tea.Cmd) {
 	return s, wfAuthorEditor(path)
 }
 
-func (s *WorkflowAuthoringScreen) View() string {
-	var b strings.Builder
+// bodyLines is the pager body of the review and confirmation stages.
+func (s *WorkflowAuthoringScreen) bodyLines() []string {
+	switch s.stage {
+	case wfAuthorStageReview:
+		return s.reviewLines()
+	case wfAuthorStageConfirmRisk:
+		return s.riskLines()
+	}
+	return nil
+}
 
+func (s *WorkflowAuthoringScreen) View() string {
 	switch s.stage {
 	case wfAuthorStageName:
-		fmt.Fprintln(&b, style.SectionHeader.Render("Name this workflow"))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+s.input.View())
+		lines := []string{style.SectionHeader.Render("Name this workflow"), "", "  " + s.input.View()}
 		if s.err != "" {
-			fmt.Fprintln(&b, "\n"+style.Error.Render(s.err))
+			lines = append(lines, "", style.Error.Render(safe(s.err)))
 		}
-		fmt.Fprintln(&b, "\n"+style.Subtitle.Render("Enter continue · Esc cancel"))
-		return b.String()
+		return strings.Join(lines, "\n")
 
 	case wfAuthorStageFreeText:
 		row := s.rows[s.cursor]
-		fmt.Fprintln(&b, style.SectionHeader.Render(strings.TrimPrefix(row.Marker, "REPLACE_WITH_")))
-		fmt.Fprintln(&b, "  "+style.Subtitle.Render(row.Kind.Describe))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "  "+s.input.View())
-		fmt.Fprintln(&b, "\n"+style.Subtitle.Render("Enter accept · Esc back"))
-		return b.String()
+		return strings.Join([]string{
+			style.SectionHeader.Render(safe(strings.TrimPrefix(row.Marker, "REPLACE_WITH_"))),
+			"  " + style.Subtitle.Render(safe(row.Kind.Describe)),
+			"", "  " + s.input.View(),
+		}, "\n")
 
 	case wfAuthorStagePickerOpen, wfAuthorStageRole, wfAuthorStageEditing:
 		// A picker or the editor is on top of this screen.
 		return ""
 
 	case wfAuthorStageCreating:
-		fmt.Fprintln(&b, s.spinner.View()+" Creating workflow...")
-		return b.String()
+		return s.spinner.View() + " Creating workflow..."
 
 	case wfAuthorStageDone:
-		fmt.Fprintln(&b, style.Success.Render("Workflow created."))
-		fmt.Fprintf(&b, "\n  %s\n  id %s\n", s.name, s.created)
-		fmt.Fprintln(&b, "\n"+style.Subtitle.Render(
-			"Created inactive. Activate with `jc workflows update "+s.created+" --status active`."))
-		fmt.Fprintln(&b, style.Subtitle.Render("Enter/Esc back"))
-		return b.String()
+		return strings.Join([]string{
+			style.Success.Render("Workflow created."), "",
+			"  " + safe(s.name), "  id " + safe(s.created), "",
+			style.Subtitle.Render("Created inactive. Activate with `jc workflows update " + safe(s.created) + " --status active`."),
+		}, "\n")
 
 	case wfAuthorStageFailed:
-		fmt.Fprintln(&b, style.Error.Render("Create failed"))
-		fmt.Fprintln(&b, "\n  "+s.err)
-		fmt.Fprintln(&b, "\n"+style.Subtitle.Render("Enter/Esc back"))
-		return b.String()
+		return strings.Join(append([]string{style.Error.Render("Create failed"), ""}, t53Lines("  ", s.err)...), "\n")
 
-	case wfAuthorStageConfirmRisk:
-		fmt.Fprintln(&b, style.SectionHeader.Render("Confirm creation of inactive workflow: "+s.name))
-		if len(s.result.SideEffects) > 0 {
-			fmt.Fprintln(&b, style.Error.Render("This workflow reaches outside JumpCloud"))
-		}
-		fmt.Fprintln(&b)
-		for _, se := range s.result.SideEffects {
-			fmt.Fprintf(&b, "  %s — %s\n", se.Task, se.What)
-			for _, t := range se.Targets {
-				fmt.Fprintf(&b, "      → %s\n", t)
-			}
-		}
-		fmt.Fprintln(&b, "\n"+style.Subtitle.Render("y create anyway · n/Esc back"))
-		return b.String()
-
-	case wfAuthorStageReview:
-		return s.reviewView()
+	case wfAuthorStageConfirmRisk, wfAuthorStageReview:
+		return s.pg.view()
 	}
 
 	return s.fillView()
 }
 
-// fillView lists every marker with what it wants and what has been chosen.
-func (s *WorkflowAuthoringScreen) fillView() string {
-	var b strings.Builder
-	origin := "From template: " + s.template.Name
-	if s.template.Name == "" {
-		origin = "From a blank scaffold — press e at the review step to write the DSL"
+// riskLines is the side-effect confirmation body.
+func (s *WorkflowAuthoringScreen) riskLines() []string {
+	lines := []string{style.SectionHeader.Render("Confirm creation of inactive workflow: " + safe(s.name))}
+	if len(s.result.SideEffects) > 0 {
+		lines = append(lines, style.Error.Render("This workflow reaches outside JumpCloud"))
 	}
-	fmt.Fprintln(&b, style.Subtitle.Render(origin))
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.SectionHeader.Render("Values to supply"))
-
-	if len(s.rows) == 0 {
-		fmt.Fprintln(&b, "  "+style.Subtitle.Render("none — this template needs nothing filled in"))
-	}
-	for i, r := range s.rows {
-		val := style.Subtitle.Render("— " + r.Kind.Describe)
-		if r.Filled() {
-			val = r.Display
-			if r.Kind.Resolvable && r.Display != r.Value {
-				val += style.Subtitle.Render("  (" + r.Value + ")")
-			}
-		}
-		line := fmt.Sprintf("%-40s %s", strings.TrimPrefix(r.Marker, "REPLACE_WITH_"), val)
-		if i == s.cursor {
-			fmt.Fprintln(&b, style.SelectedRow.Render("> "+line))
-		} else {
-			fmt.Fprintln(&b, "  "+line)
+	lines = append(lines, "")
+	for _, se := range s.result.SideEffects {
+		lines = append(lines, fmt.Sprintf("  %s - %s", safe(se.Task), safe(se.What)))
+		for _, t := range se.Targets {
+			lines = append(lines, "      -> "+safe(t))
 		}
 	}
-
-	if s.err != "" {
-		fmt.Fprintln(&b, "\n"+style.Error.Render(s.err))
-	}
-	fmt.Fprintln(&b, "\n"+style.Subtitle.Render("Enter choose · c continue · Esc cancel"))
-	return b.String()
+	return lines
 }
 
-// reviewView shows what the workflow will do before it is created.
-func (s *WorkflowAuthoringScreen) reviewView() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", style.SectionHeader.Render("Review — "+s.name))
+// fillView lists every marker with what it wants and what has been chosen,
+// windowed so the focused row stays visible.
+func (s *WorkflowAuthoringScreen) fillView() string {
+	origin := "From template: " + safe(s.template.Name)
+	if s.template.Name == "" {
+		origin = "From a blank scaffold: press e at the review step to write the DSL"
+	}
+	lines := []string{style.Subtitle.Render(origin), "", style.SectionHeader.Render("Values to supply")}
+	if len(s.rows) == 0 {
+		lines = append(lines, "  "+style.Subtitle.Render("none: this template needs nothing filled in"))
+	}
+	focus := len(lines)
+	for i, r := range s.rows {
+		val := style.Subtitle.Render("- " + safe(r.Kind.Describe))
+		if r.Filled() {
+			val = safe(r.Display)
+			if r.Kind.Resolvable && r.Display != r.Value {
+				val += style.Subtitle.Render("  (" + safe(r.Value) + ")")
+			}
+		}
+		line := fmt.Sprintf("%-40s %s", safe(strings.TrimPrefix(r.Marker, "REPLACE_WITH_")), val)
+		if i == s.cursor {
+			focus = len(lines)
+			lines = append(lines, style.SelectedRow.Render("> "+line))
+		} else {
+			lines = append(lines, "  "+line)
+		}
+	}
+	var fixed []string
+	if s.err != "" {
+		fixed = append(fixed, style.Error.Render(safe(s.err)))
+	}
+	budget := 0
+	if s.height > 0 {
+		budget = max(s.height-len(fixed), 1)
+	}
+	return strings.Join(append(windowLines(lines, focus, budget), fixed...), "\n")
+}
 
-	fmt.Fprintf(&b, "  runs as role: %s\n", s.roleName)
+// reviewLines shows what the workflow will do before it is created.
+func (s *WorkflowAuthoringScreen) reviewLines() []string {
+	lines := []string{style.SectionHeader.Render("Review - " + safe(s.name))}
+	if s.err != "" {
+		lines = append(lines, style.Error.Render(safe(s.err)))
+	}
+	lines = append(lines, "  runs as role: "+safe(s.roleName))
 	if adminRole(s.roleName) {
-		fmt.Fprintln(&b, "  "+style.Error.Render(
-			"an administrator role is a broad standing grant to an unattended workflow"))
+		lines = append(lines, "  "+style.Error.Render("an administrator role is a broad standing grant to an unattended workflow"))
 	}
 	if s.result.TriggerType != "" {
-		fmt.Fprintf(&b, "  trigger: %s\n", s.result.TriggerType)
+		lines = append(lines, "  trigger: "+safe(s.result.TriggerType))
 	}
-	fmt.Fprintln(&b, "  status: inactive (activate deliberately after review)")
+	lines = append(lines, "  status: inactive (activate deliberately after review)")
+	if !writable(s.session) {
+		lines = append(lines, "  "+style.Error.Render("read-only profile: this review cannot create the workflow"))
+	}
 
 	if d, err := workflow.ParseDSL(s.dsl); err == nil {
-		fmt.Fprintln(&b, "\n"+style.SectionHeader.Render("Steps"))
+		lines = append(lines, "", style.SectionHeader.Render("Steps"))
 		for _, t := range d.Tasks() {
 			indent := "  "
 			if t.Depth > 0 {
 				indent = "      "
 			}
-			fmt.Fprintf(&b, "%s%s\n", indent, t.Describe())
+			lines = append(lines, indent+safe(t.Describe()))
 		}
 	}
 
 	if errs := s.result.Errors(); len(errs) > 0 {
-		fmt.Fprintln(&b, "\n"+style.Error.Render(fmt.Sprintf("%d problem(s) — cannot create", len(errs))))
+		lines = append(lines, "", style.Error.Render(fmt.Sprintf("%d problem(s) - cannot create", len(errs))))
 		for _, f := range errs {
-			fmt.Fprintf(&b, "  %s: %s\n", f.Path, f.Message)
+			lines = append(lines, fmt.Sprintf("  %s: %s", safe(f.Path), safe(f.Message)))
 			if f.Hint != "" {
-				fmt.Fprintf(&b, "      %s\n", style.Subtitle.Render(f.Hint))
+				lines = append(lines, "      "+style.Subtitle.Render(safe(f.Hint)))
 			}
 		}
 	}
 	if len(s.result.SideEffects) > 0 {
-		fmt.Fprintln(&b, "\n"+style.Error.Render("Reaches outside JumpCloud"))
+		lines = append(lines, "", style.Error.Render("Reaches outside JumpCloud"))
 		for _, se := range s.result.SideEffects {
-			fmt.Fprintf(&b, "  %s — %s\n", se.Task, se.What)
+			lines = append(lines, fmt.Sprintf("  %s - %s", safe(se.Task), safe(se.What)))
 		}
 	}
-	if s.err != "" {
-		fmt.Fprintln(&b, "\n"+style.Error.Render(s.err))
-	}
-
-	footer := "e edit raw DSL · Esc back"
-	if s.result.OK() && writable(s.session) {
-		footer = "Enter create · " + footer
-	}
-	fmt.Fprintln(&b, "\n"+style.Subtitle.Render(footer))
-	return b.String()
+	return lines
 }
