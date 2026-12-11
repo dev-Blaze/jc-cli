@@ -46,6 +46,10 @@ type ListScreen struct {
 	height    int
 	exporting bool
 	session   *session.Session
+	marks     map[string]bool
+	anchor    string
+	bulk      *bulkState // the batch flow on the marked rows, nil when closed
+	memo      bulkMemo
 
 	all         []json.RawMessage // loaded rows, in server order (the table shows a view of them)
 	pg          listPager
@@ -66,6 +70,12 @@ type ListScreen struct {
 }
 
 func (l *ListScreen) SetSession(s *session.Session) {
+	if l.session != s {
+		l.clearMarks()
+		if !l.bulkRunning() { // a plan reviewed for another session must not outlive it
+			l.bulk = nil
+		}
+	}
 	l.session = s
 	if s != nil && s.Fetcher() != nil && !l.fetcherSet {
 		l.fetcher = s.Fetcher()
@@ -151,7 +161,7 @@ func (l *ListScreen) tick() tea.Cmd {
 	return l.spinner.Tick
 }
 
-func (l *ListScreen) busy() bool { return l.loading || l.pg.inflight() }
+func (l *ListScreen) busy() bool { return l.loading || l.pg.inflight() || l.bulkBusy() }
 
 func (l *ListScreen) currentQuery() listQuery {
 	return listQuery{Search: l.filterBar.SearchTerm(), Filters: l.filterBar.Filters(), Sort: l.sortString()}
@@ -262,6 +272,7 @@ func (l *ListScreen) rebuild(keepKey string, oldCursor int) {
 		rows = sortLocal(rows, l.table.SortField, l.table.SortDesc)
 	}
 	l.table.Rows = rows
+	l.syncMarks()
 	switch idx := l.indexOfKey(rows, keepKey); {
 	case idx >= 0:
 		l.table.Cursor = idx
@@ -297,6 +308,7 @@ func (l *ListScreen) syncPreview() {
 // queryChanged applies a changed chip set: the server is asked only when it
 // can filter; otherwise the loaded rows are matched locally.
 func (l *ListScreen) queryChanged() tea.Cmd {
+	l.clearMarks()
 	l.preview = component.QueryInput{}
 	if l.serverQuery() {
 		return l.startFirst(false)
@@ -319,6 +331,12 @@ func (l *ListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case listPageMsg:
 		return l, l.applyPage(msg)
+
+	case bulkPreviewMsg:
+		return l, l.bulkPreviewed(msg)
+
+	case bulkResultMsg:
+		return l, l.bulkDone(msg)
 
 	case fetch.ListResultMsg:
 		// Legacy complete-result adapter (custom sources, tests).
@@ -361,6 +379,8 @@ func (l *ListScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return l, cmd
 		}
 		switch {
+		case l.bulk != nil: // the batch flow owns every key, including the typed phrase
+			return l, l.bulkConfirmKey(msg)
 		case l.filterBar.Focused():
 			var cmd tea.Cmd
 			l.filterBar, cmd = l.filterBar.Update(msg)
@@ -480,8 +500,9 @@ func (l *ListScreen) cliView() CLIView {
 // Busy lights the header activity indicator while pages are loading.
 func (l *ListScreen) Busy() bool { return l.busy() }
 
-// SafeToLeave: a list only reads, so leaving mid-load just drops the result.
-func (l *ListScreen) SafeToLeave() bool { return true }
+// SafeToLeave: a list only reads, so leaving mid-load just drops the result;
+// a batch that is writing is the exception (Busy then refuses every leave).
+func (l *ListScreen) SafeToLeave() bool { return !l.bulkRunning() }
 
 // pinQuery saves the committed query as a pin. The store validates it (a
 // credential-looking field is refused) and failure is shown, not swallowed.
@@ -502,6 +523,8 @@ func (l *ListScreen) pinQuery() tea.Cmd {
 // all read this one list.
 func (l *ListScreen) Bindings() []binding.Binding {
 	switch {
+	case l.bulk != nil:
+		return l.bulkBindings()
 	case l.filterBar.Focused():
 		fwd := func(m tea.KeyMsg) func() tea.Cmd {
 			return func() tea.Cmd {
@@ -555,6 +578,7 @@ func (l *ListScreen) Bindings() []binding.Binding {
 		adv(groupNav, 90, "enter", openDesc, []string{"enter"}, l.openDetail, func() bool { return !l.provisional && rows() }),
 		adv(groupNav, 80, "/", "filter", []string{"/"}, func() tea.Cmd { l.filterBar.Focus(); l.syncPreview(); return nil }, nil),
 		adv(groupNav, 79, "esc", "cancel load", []string{"esc"}, l.stopLoading, func() bool { return l.pg.inflight() }),
+		adv(groupNav, 79, "esc", "clear marks", []string{"esc"}, l.clearMarksKey, func() bool { return l.markCount() > 0 }),
 		adv(groupNav, 78, "esc", "clear filter", []string{"esc"}, l.goBack, func() bool { return filtered }),
 		hid(l.goBack, func() bool { return !filtered }, "esc"),
 		adv(groupAct, 70, "s", "sort", []string{"s"}, func() tea.Cmd { return l.resort(false) }, func() bool { return sortable }),
@@ -562,6 +586,10 @@ func (l *ListScreen) Bindings() []binding.Binding {
 		adv(groupAct, 75, "n", newDesc, []string{"n"}, l.create, func() bool { return createOK }),
 		hid(l.create, func() bool { return createKnown && !createOK }, "n"),
 		adv(groupAct, 65, "m", moreDesc, []string{"m"}, l.loadMore, canMore),
+		adv(groupAct, 64, "space", "mark", []string{" "}, l.toggleMark, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
+		adv(groupAct, 63, "V", "mark range", []string{"V"}, l.markRange, func() bool { return !picker && !l.provisional && l.rangeAdds() }),
+		adv(groupAct, 62, "A", "batch actions", []string{"A"}, l.openBulk, func() bool { return !picker && len(l.bulkChoices()) > 0 }),
+		hid(l.openBulk, func() bool { return !picker && l.markCount() > 0 && len(l.bulkChoices()) == 0 }, "A"),
 		adv(groupAct, 60, "y", "copy id", []string{"y"}, l.copySelectedID, rows),
 		hid(func() tea.Cmd {
 			cmd := l.copySelectedID()
@@ -637,12 +665,15 @@ func (l *ListScreen) openDetail() tea.Cmd {
 func (l *ListScreen) HelpKeys() string { return hints(l.Bindings()) }
 
 // Confirming reports the export format prompt, which owns the next key.
-func (l *ListScreen) Confirming() bool { return l.exporting }
+func (l *ListScreen) Confirming() bool {
+	return l.exporting || (l.bulk != nil && l.bulk.phase != bulkRun)
+}
 
 // AsPicker turns the list into a chooser: Enter calls fn with the selected
 // row's ID and name rather than opening the detail screen. fn is expected to
 // pop this screen itself, so the caller controls where selection returns to.
 func (l *ListScreen) AsPicker(fn func(id, name string) tea.Cmd) *ListScreen {
+	l.clearMarks()
 	l.onSelect = fn
 	return l
 }
@@ -668,6 +699,11 @@ func (l *ListScreen) cycleSort() {
 }
 
 func (l *ListScreen) copySelectedID() tea.Cmd {
+	if len(l.marks) > 0 {
+		ids := l.markedIDs()
+		flash := CopyToClipboard(strings.Join(ids, "\n")).Flash(fmt.Sprintf("Copied %d IDs", len(ids)))
+		return func() tea.Msg { return flash }
+	}
 	row := l.table.SelectedRow()
 	if row == nil {
 		return nil
@@ -693,6 +729,9 @@ func (l *ListScreen) copySelectedID() tea.Cmd {
 
 // exportScope says what an export would contain.
 func (l *ListScreen) exportScope() (text string, partial bool) {
+	if len(l.marks) > 0 {
+		return fmt.Sprintf("%d selected rows", len(l.markedRows())), false
+	}
 	shown, loaded := len(l.table.Rows), len(l.all)
 	switch {
 	case l.pg.complete && shown == loaded:
@@ -708,15 +747,19 @@ func (l *ListScreen) exportScope() (text string, partial bool) {
 func (l *ListScreen) handleExportKey(msg tea.KeyMsg) tea.Cmd {
 	l.exporting = false
 	scope, partial := l.exportScope()
+	rows := l.table.Rows
+	if len(l.marks) > 0 {
+		rows = l.markedRows()
+	}
 	var flash string
 	var err error
 	switch msg.String() {
 	case "j":
-		flash, err = exportListToClipboard(l.table.Rows, l.table.Columns)
+		flash, err = exportListToClipboard(rows, l.table.Columns)
 	case "c":
-		flash, err = exportListToFile(l.table.Rows, l.table.Columns, output.FormatCSV, l.entry.Key, "csv")
+		flash, err = exportListToFile(rows, l.table.Columns, output.FormatCSV, l.entry.Key, "csv")
 	case "J":
-		flash, err = exportListToFile(l.table.Rows, l.table.Columns, output.FormatJSON, l.entry.Key, "json")
+		flash, err = exportListToFile(rows, l.table.Columns, output.FormatJSON, l.entry.Key, "json")
 	default:
 		return nil
 	}
@@ -774,6 +817,9 @@ func (l *ListScreen) noun() string { return strings.ToLower(safe(l.entry.Display
 func (l *ListScreen) titleLine() string {
 	t := style.Subtitle.Render(safe(l.entry.DisplayName))
 	var parts []string
+	if n := l.markCount(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d marked", n))
+	}
 	if len(l.all) > 0 || l.pg.complete {
 		c := l.countText()
 		if shown := len(l.table.Rows); shown != len(l.all) {
@@ -977,6 +1023,9 @@ func (l *ListScreen) View() string {
 		return l.titleLine() + "\n" + l.table.View() + "\n"
 	}
 	l.fitTable()
+	if l.bulk != nil {
+		return l.bulkView()
+	}
 	var out []string
 	out = append(out, l.titleLine())
 	if c := l.filterBar.ChipsView(l.width); c != "" {
