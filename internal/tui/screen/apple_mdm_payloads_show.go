@@ -9,14 +9,19 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 // AppleMDMPayloadsShowScreen renders the schema for one payload in a
 // scrollable viewport. Required keys appear first so the operator can
 // see at a glance what must be supplied; optional keys follow with
-// declared defaults and constraints.
+// declared defaults and constraints. Keys that can hold a secret never
+// show a default.
 type AppleMDMPayloadsShowScreen struct {
+	session  *session.Session
 	payload  apple_mdm.Payload
 	viewport viewport.Model
 	ready    bool
@@ -29,126 +34,153 @@ func NewAppleMDMPayloadsShowScreen(p apple_mdm.Payload) *AppleMDMPayloadsShowScr
 	return &AppleMDMPayloadsShowScreen{payload: p}
 }
 
+// SetSession attaches the session; it decides whether `n` offers to create a policy.
+func (s *AppleMDMPayloadsShowScreen) SetSession(v *session.Session) { s.session = v }
+
 func (s *AppleMDMPayloadsShowScreen) Title() string {
 	if s.payload.Title != "" {
-		return s.payload.Title + " — " + s.payload.Type
+		return safe(s.payload.Title) + " — " + safe(s.payload.Type)
 	}
-	return s.payload.Type
+	return safe(s.payload.Type)
 }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *AppleMDMPayloadsShowScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *AppleMDMPayloadsShowScreen) Init() tea.Cmd { return nil }
 
 func (s *AppleMDMPayloadsShowScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
-		s.width = m.Width
-		s.height = m.Height
-		// 3 rows for the chrome (title + breadcrumbs + bottom hint).
-		const chrome = 3
-		body := s.renderBody()
+		s.width, s.height = m.Width, m.Height
 		if !s.ready {
-			s.viewport = viewport.New(m.Width, m.Height-chrome)
-			s.viewport.SetContent(body)
+			s.viewport = viewport.New(m.Width, max(m.Height-1, 1)) // one line left for the position
 			s.ready = true
-		} else {
-			s.viewport.Width = m.Width
-			s.viewport.Height = m.Height - chrome
-			s.viewport.SetContent(body)
 		}
+		s.viewport.Width, s.viewport.Height = m.Width, max(m.Height-1, 1)
+		s.viewport.SetContent(s.renderBody(m.Width))
 		return s, nil
 	case tea.KeyMsg:
-		switch m.String() {
-		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
-		case "n":
-			// Default to the form-based authoring (KLA-454 v1).
-			// The form covers scalar keys (string/bool/int/real/
-			// rangelist); complex types render as disabled rows with a
-			// Ctrl-E affordance to drop into the $EDITOR flow.
-			payload := s.payload
-			return s, func() tea.Msg {
-				return tui.PushScreenMsg{Screen: NewAppleMDMPayloadsFormScreen(payload)}
-			}
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 		var cmd tea.Cmd
-		s.viewport, cmd = s.viewport.Update(msg)
+		s.viewport, cmd = s.viewport.Update(msg) // page keys
 		return s, cmd
 	}
 	return s, nil
 }
 
-// renderBody assembles the detail block as a single string the
-// viewport scrolls over. Layout matches `jc apple-mdm payloads show`
-// (the CLI) so the TUI and CLI stay aligned visually.
-func (s *AppleMDMPayloadsShowScreen) renderBody() string {
-	var b strings.Builder
+// Bindings are the keys of this screen. n is offered only where a policy can
+// really be created, and explains itself where it cannot.
+func (s *AppleMDMPayloadsShowScreen) Bindings() []binding.Binding {
+	create := func() tea.Cmd {
+		payload := s.payload
+		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewAppleMDMPayloadsFormScreen(payload)} }
+	}
+	ok := func() bool { return appleWriteAvailable(s.session, false) }
+	return []binding.Binding{
+		adv(groupNav, 90, "j/k", "scroll", []string{"j", "down"}, func() tea.Cmd { s.viewport.LineDown(1); return nil }, nil),
+		hid(func() tea.Cmd { s.viewport.LineUp(1); return nil }, nil, "k", "up"),
+		hid(func() tea.Cmd { s.viewport.GotoTop(); return nil }, nil, "g", "home"),
+		hid(func() tea.Cmd { s.viewport.GotoBottom(); return nil }, nil, "G", "end"),
+		// Form-based authoring (KLA-454 v1): scalar keys; complex types drop to $EDITOR with ctrl+e.
+		adv(groupAct, 80, "n", "create policy", []string{"n"}, create, ok),
+		hid(func() tea.Cmd { return writeBlockedFlash(s.session, "no authorizable path to create a policy") }, func() bool { return !ok() }, "n"),
+		adv(groupAct, 40, "y", "copy type", []string{"y"}, func() tea.Cmd { return copyCLI(s.payload.Type) }, nil),
+		adv(groupNav, 50, "esc", "back", []string{"esc"}, popCmd, nil),
+	}
+}
 
-	// Header — payload identity + prose description.
-	fmt.Fprintf(&b, "%s\n", style.ResourceName.Render(s.payload.Type))
+// renderBody assembles the detail block as one string the viewport scrolls
+// over. Every line fits w cells: keys are stacked blocks, not a wide table, so
+// nothing needs horizontal scrolling.
+func (s *AppleMDMPayloadsShowScreen) renderBody(w int) string {
+	var b []string
+	add := func(lines ...string) { b = append(b, lines...) }
+	fit := func(indent int, text string, st func(string) string) {
+		for _, l := range wrapCells(text, max(w-indent, 8)) {
+			add(strings.Repeat(" ", indent) + st(l))
+		}
+	}
+	plain := func(s string) string { return s }
+
+	add(style.ResourceName.Render(cellTrunc(safe(s.payload.Type), w)))
 	if s.payload.Title != "" {
-		fmt.Fprintf(&b, "  %s\n", s.payload.Title)
+		fit(2, safe(s.payload.Title), plain)
 	}
 	if s.payload.Description != "" {
-		fmt.Fprintf(&b, "\n%s\n", s.payload.Description)
+		add("")
+		fit(0, safe(s.payload.Description), plain)
 	}
 
-	// Supported-OS table.
-	fmt.Fprint(&b, "\n", style.SectionHeader.Render("Supported platforms"), "\n")
+	add("", style.SectionHeader.Render("Supported platforms"))
 	if len(s.payload.SupportedOS) == 0 {
-		fmt.Fprintln(&b, "  (none declared)")
-	} else {
-		fmt.Fprintln(&b, "  "+style.TableHeader.Render(
-			fmt.Sprintf("%-10s  %-12s  %-8s  %-14s  %-12s  %-11s  %s",
-				"PLATFORM", "INTRODUCED", "MULTIPLE", "DEVICECHANNEL", "USERCHANNEL", "SUPERVISED", "REQUIRESDEP")))
-		for _, plat := range appleListPlatforms {
-			sup, ok := s.payload.SupportedOS[plat]
-			if !ok {
-				continue
-			}
-			fmt.Fprintf(&b, "  %-10s  %-12s  %-8s  %-14s  %-12s  %-11s  %s\n",
-				plat, defaultStrTUI(sup.Introduced, "—"),
-				ynBoolTUI(sup.Multiple), ynBoolTUI(sup.DeviceChannel), ynBoolTUI(sup.UserChannel),
-				ynBoolTUI(sup.Supervised), ynBoolTUI(sup.RequiresDEP))
+		add("  (none declared)")
+	}
+	for _, plat := range appleListPlatforms {
+		sup, ok := s.payload.SupportedOS[plat]
+		if !ok {
+			continue
 		}
+		var flags []string
+		for _, f := range []struct {
+			on   bool
+			name string
+		}{{sup.Multiple, "multiple"}, {sup.DeviceChannel, "device channel"}, {sup.UserChannel, "user channel"}, {sup.Supervised, "supervised"}, {sup.RequiresDEP, "requires DEP"}} {
+			if f.on {
+				flags = append(flags, f.name)
+			}
+		}
+		line := fmt.Sprintf("  %-9s %-8s %s", plat, defaultStrTUI(safe(sup.Introduced), t51Dash()), strings.Join(flags, ", "))
+		add(cellTrunc(strings.TrimRight(line, " "), w))
 	}
 
 	required, optional, other := groupKeysByPresenceTUI(s.payload.Keys)
-	if len(required) > 0 {
-		fmt.Fprint(&b, "\n", style.SectionHeader.Render("Required keys"), "\n")
-		writeKeyTableTUI(&b, required)
+	for _, g := range []struct {
+		title string
+		keys  []apple_mdm.Key
+	}{{"Required keys", required}, {"Optional keys", optional}, {"Other keys", other}} {
+		if len(g.keys) == 0 {
+			continue
+		}
+		add("", style.SectionHeader.Render(g.title))
+		for _, k := range g.keys {
+			writeKeyBlock(&b, k, w)
+		}
 	}
-	if len(optional) > 0 {
-		fmt.Fprint(&b, "\n", style.SectionHeader.Render("Optional keys"), "\n")
-		writeKeyTableTUI(&b, optional)
-	}
-	if len(other) > 0 {
-		fmt.Fprint(&b, "\n", style.SectionHeader.Render("Other keys"), "\n")
-		writeKeyTableTUI(&b, other)
-	}
-
-	return b.String()
+	return strings.Join(b, "\n")
 }
 
-func writeKeyTableTUI(b *strings.Builder, keys []apple_mdm.Key) {
-	fmt.Fprintln(b, "  "+style.TableHeader.Render(
-		fmt.Sprintf("%-32s  %-12s  %-10s  %-30s  %s",
-			"KEY", "TYPE", "DEFAULT", "CONSTRAINTS", "DESCRIPTION")))
-	for _, k := range keys {
-		fmt.Fprintf(b, "  %-32s  %-12s  %-10s  %-30s  %s\n",
-			truncateTUI(k.Name, 32),
-			defaultStrTUI(k.Type, "—"),
-			truncateTUI(formatDefaultTUI(k.Default), 10),
-			truncateTUI(formatConstraintsTUI(k), 30),
-			truncateTUI(firstLineTUI(k.Content), 70))
+// writeKeyBlock is one key as a stacked block: name and type, then what
+// constrains it, then the first line of its description.
+func writeKeyBlock(b *[]string, k apple_mdm.Key, w int) {
+	*b = append(*b, style.TableHeader.Render(cellTrunc(fmt.Sprintf("  %s  (%s)", safe(k.Name), defaultStrTUI(safe(k.Type), t51Dash())), w)))
+	def := formatDefaultTUI(k.Default)
+	if appleKeySecret(k) && k.Default != nil {
+		def = "(hidden)" // a schema default for a secret field is never shown
+	}
+	detail := "default " + safe(def)
+	if c := formatConstraintsTUI(k); c != t51Dash() {
+		detail += " · " + safe(c)
+	}
+	for _, l := range wrapCells(detail, max(w-4, 8)) {
+		*b = append(*b, "    "+l)
+	}
+	if d := firstLineTUI(k.Content); d != t51Dash() {
+		*b = append(*b, style.DimRow.Render("    "+cellTrunc(safe(d), max(w-4, 4))))
 	}
 }
 
 func (s *AppleMDMPayloadsShowScreen) View() string {
 	if !s.ready {
-		return "Loading…"
+		return component.Loading{Width: 80, Height: 24, Noun: "payload"}.View()
 	}
-	hint := style.Subtitle.Render("j/k scroll · n create policy · Esc back")
-	return s.viewport.View() + "\n" + hint
+	pos := fmt.Sprintf("%d%%", int(s.viewport.ScrollPercent()*100))
+	if s.viewport.AtTop() && s.viewport.AtBottom() {
+		pos = "all"
+	}
+	return s.viewport.View() + "\n" + style.Help.Render(cellTrunc(pos, s.width))
 }
 
 // ── Small helpers (mirror the CLI's version in internal/cmd/apple_mdm_payloads.go).
@@ -168,13 +200,6 @@ func groupKeysByPresenceTUI(keys []apple_mdm.Key) (required, optional, other []a
 	return
 }
 
-func ynBoolTUI(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
-}
-
 func defaultStrTUI(s, fallback string) string {
 	if s == "" {
 		return fallback
@@ -184,7 +209,7 @@ func defaultStrTUI(s, fallback string) string {
 
 func formatDefaultTUI(v any) string {
 	if v == nil {
-		return "—"
+		return t51Dash()
 	}
 	switch x := v.(type) {
 	case string:
@@ -221,14 +246,14 @@ func formatConstraintsTUI(k apple_mdm.Key) string {
 		parts = append(parts, fmt.Sprintf("nested(%d)", len(k.Subkeys)))
 	}
 	if len(parts) == 0 {
-		return "—"
+		return t51Dash()
 	}
 	return strings.Join(parts, " · ")
 }
 
 func firstLineTUI(s string) string {
 	if s == "" {
-		return "—"
+		return t51Dash()
 	}
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]

@@ -1,13 +1,11 @@
 package screen
 
 import (
-	"fmt"
-	"strings"
-
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/apple_mdm"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -18,9 +16,10 @@ import (
 // individual inner payloads from a multi-payload bundle — picking
 // which one to edit requires its own UX that's deferred to a v2
 // ticket. Until then this screen explains what's going on and points
-// the operator at the Admin Portal.
+// the operator at the Admin Portal. It has no write path at all.
 type AppleMDMMultiPayloadGuardScreen struct {
-	decoded apple_mdm.DecodedPolicy
+	decoded       apple_mdm.DecodedPolicy
+	width, height int
 }
 
 // NewAppleMDMMultiPayloadGuardScreen builds the guard from a decoded
@@ -31,39 +30,55 @@ func NewAppleMDMMultiPayloadGuardScreen(d apple_mdm.DecodedPolicy) *AppleMDMMult
 }
 
 func (s *AppleMDMMultiPayloadGuardScreen) Title() string {
-	return "Multi-payload profile: " + s.decoded.PolicyName
+	return "Multi-payload profile: " + safe(s.decoded.PolicyName)
 }
+
+// HelpKeys is the legacy hint string, derived from Bindings.
+func (s *AppleMDMMultiPayloadGuardScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *AppleMDMMultiPayloadGuardScreen) Init() tea.Cmd { return nil }
 
+// Bindings: read and leave. Nothing here can write.
+func (s *AppleMDMMultiPayloadGuardScreen) Bindings() []binding.Binding {
+	return []binding.Binding{
+		adv(groupNav, 90, "esc", "back", []string{"esc"}, popCmd, nil),
+		hid(popCmd, nil, "enter"),
+		adv(groupAct, 40, "y", "copy id", []string{"y"}, func() tea.Cmd { return copyCLI(s.decoded.PolicyID) }, func() bool { return s.decoded.PolicyID != "" }),
+	}
+}
+
 func (s *AppleMDMMultiPayloadGuardScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m, ok := msg.(tea.KeyMsg); ok {
-		switch m.String() {
-		case "esc", "enter", "q":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
+	switch m := msg.(type) {
+	case tea.WindowSizeMsg:
+		s.width, s.height = m.Width, m.Height
+	case tea.KeyMsg:
+		if cmd, ok := tui.BindingMap(s.Bindings()).Dispatch(m); ok {
+			return s, cmd
 		}
 	}
 	return s, nil
 }
 
 func (s *AppleMDMMultiPayloadGuardScreen) View() string {
-	var b strings.Builder
-	fmt.Fprintln(&b, style.Error.Render("Multi-payload profile — editing not yet supported."))
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "This policy bundles multiple Apple payloads in one mobileconfig.")
-	fmt.Fprintln(&b, "The TUI's v1 edit flow only handles single-payload profiles.")
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "  Policy ID:   "+s.decoded.PolicyID)
-	fmt.Fprintln(&b, "  Policy name: "+s.decoded.PolicyName)
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "To edit this policy:")
-	fmt.Fprintln(&b, "  - Use the JumpCloud Admin Portal (Policy Management →")
-	fmt.Fprintln(&b, "    select the policy → edit the mobileconfig)")
-	fmt.Fprintln(&b, "  - Or regenerate the full bundle with ProfileCreator")
-	fmt.Fprintln(&b, "    and re-upload via the Admin Portal.")
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, "Multi-payload edit support is tracked as a follow-up.")
-	fmt.Fprintln(&b)
-	fmt.Fprintln(&b, style.Subtitle.Render("Esc / Enter to go back"))
-	return b.String()
+	w := s.width
+	if w <= 0 {
+		w = 80
+	}
+	var lines []string
+	para := func(st func(string) string, text string) {
+		for _, l := range wrapCells(text, w) {
+			lines = append(lines, st(l))
+		}
+	}
+	plain := func(s string) string { return s }
+	para(func(s string) string { return style.Error.Render(s) }, "Multi-payload profile — editing not yet supported.")
+	lines = append(lines, "")
+	para(plain, "This policy bundles multiple Apple payloads in one mobileconfig. The TUI's v1 edit flow only handles single-payload profiles.")
+	lines = append(lines, "")
+	para(plain, "Policy ID:   "+safe(s.decoded.PolicyID))
+	para(plain, "Policy name: "+safe(s.decoded.PolicyName))
+	lines = append(lines, "")
+	para(plain, "To edit it, use the JumpCloud Admin Portal (Policy Management, select the policy, edit the mobileconfig), or regenerate the full bundle with ProfileCreator and re-upload it there.")
+	para(plain, "Multi-payload edit support is tracked as a follow-up.")
+	return renderWindowed(lines, 0, s.height, 0)
 }
