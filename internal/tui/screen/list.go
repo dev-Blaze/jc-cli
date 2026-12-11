@@ -662,7 +662,9 @@ func (l *ListScreen) openDetail() tea.Cmd {
 func (l *ListScreen) HelpKeys() string { return hints(l.Bindings()) }
 
 // Confirming reports the export format prompt, which owns the next key.
-func (l *ListScreen) Confirming() bool { return l.exporting || (l.bulk != nil && l.bulk.phase != bulkRun) }
+func (l *ListScreen) Confirming() bool {
+	return l.exporting || (l.bulk != nil && l.bulk.phase != bulkRun)
+}
 
 // AsPicker turns the list into a chooser: Enter calls fn with the selected
 // row's ID and name rather than opening the detail screen. fn is expected to
