@@ -738,6 +738,20 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 		adv(groupAct, 6, "r", refreshDesc, []string{"r"}, d.refresh, nil),
 	)
 	if fields {
+		scroll := func(n int) func() tea.Cmd {
+			return func() tea.Cmd {
+				if n > 0 {
+					d.viewport.ScrollDown(n)
+				} else {
+					d.viewport.ScrollUp(-n)
+				}
+				return nil
+			}
+		}
+		over := d.fieldsOverflow()
+		bs = append(bs,
+			adv(groupNav, 65, "j/k", "scroll", []string{"j", "down"}, scroll(1), func() bool { return over }),
+			hid(scroll(-1), func() bool { return over }, "k", "up"))
 		allDesc := "all fields"
 		if d.allFields {
 			allDesc = "fewer fields"

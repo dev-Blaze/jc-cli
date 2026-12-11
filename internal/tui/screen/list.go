@@ -1007,7 +1007,7 @@ func (l *ListScreen) statusLine() string {
 		s = append(s, fmt.Sprintf("sort %s %s (%s)", safe(l.table.SortField), dir, how))
 	}
 	if l.hiddenRight() > 0 || l.table.HorizontalOffset > 0 {
-		s = append(s, fmt.Sprintf("%d of %d columns shown · h/l scroll", l.visibleCols, l.totalCols))
+		s = append(s, fmt.Sprintf("%d of %d columns shown", l.visibleCols, l.totalCols))
 	}
 	return style.DimRow.Render(fit(strings.Join(s, " · "), l.width))
 }

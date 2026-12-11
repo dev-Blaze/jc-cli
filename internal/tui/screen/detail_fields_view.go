@@ -220,6 +220,23 @@ func (d *DetailScreen) tabLines(w int) []string {
 	return []string{cellTrunc(labels.String(), w), cellTrunc(rule.String(), w)}
 }
 
+// fieldsOverflow reports whether the Fields body is taller than its window, so
+// j/k scrolls it. It measures the same layout View does (the footer is drawn
+// before the body, so a flag set during View would lag a frame).
+func (d *DetailScreen) fieldsOverflow() bool {
+	if d.data == nil || d.height <= 0 {
+		return false
+	}
+	w := d.width
+	if w <= 0 {
+		w = 80
+	}
+	top := append(d.headerLines(w), d.bannerLines(w)...)
+	avail := max(d.height-len(top)-len(d.tabLines(w)), 1)
+	secs, _, err := buildFields(d.entry.Key, d.entry.Schema, d.id, d.data, d.allFields, d.now())
+	return err == nil && len(secs) > 0 && len(renderSections(secs, w)) > avail
+}
+
 // fieldsBody is the Fields tab: sections, scrolled when they exceed avail.
 func (d *DetailScreen) fieldsBody(w, avail int) []string {
 	secs, _, err := buildFields(d.entry.Key, d.entry.Schema, d.id, d.data, d.allFields, d.now())
@@ -240,7 +257,7 @@ func (d *DetailScreen) fieldsBody(w, avail int) []string {
 	d.viewport.Width, d.viewport.Height = w, avail-1
 	d.viewport.SetContent(strings.Join(lines, "\n"))
 	top := d.viewport.YOffset
-	pos := fmt.Sprintf("lines %d-%d of %d  j/k: scroll", top+1, min(top+d.viewport.Height, len(lines)), len(lines))
+	pos := fmt.Sprintf("lines %d-%d of %d", top+1, min(top+d.viewport.Height, len(lines)), len(lines))
 	return append(strings.Split(d.viewport.View(), "\n"), style.DimRow.Render(cellTrunc(pos, w)))
 }
 

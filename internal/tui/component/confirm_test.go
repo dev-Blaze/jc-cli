@@ -74,3 +74,16 @@ func TestConfirmInvalidationAndSimple(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+// HasInput gates the "check" enter binding: an empty phrase has nothing to check.
+func TestConfirmHasInput(t *testing.T) {
+	s := session.New(session.Options{Profile: "test", OrgID: "org", Lookup: func(string) (string, bool) { return "destructive", true }})
+	c := NewConfirm(s, session.NewPlan(s, session.NewAction([]string{"jc", "users", "delete"}, []string{"id-1"}, []byte(`{}`)), nil, "Alice"), func(session.Action) {})
+	if c.HasInput() {
+		t.Fatal("fresh confirm reports input")
+	}
+	c.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("A")})
+	if !c.HasInput() {
+		t.Fatal("typed text not reported")
+	}
+}
