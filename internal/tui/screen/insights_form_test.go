@@ -157,7 +157,7 @@ func TestInsightsFormScreen_ResultsError(t *testing.T) {
 		Err:         fmt.Errorf("API error"),
 	})
 
-	if f.err == "" {
+	if f.err == nil {
 		t.Error("err should be set after error result")
 	}
 	view := f.View()
