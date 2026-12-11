@@ -41,6 +41,12 @@ type Options struct {
 	Fetcher              *fetch.Fetcher
 	Lookup               LookupClass
 	Epoch                uint64
+	// Gate tracks the session's config-reading work so a profile switch can
+	// drain it; nil means untracked (tests, sessions that never switch).
+	Gate *Gate
+	// WritesBlocked, when set, denies every tenant write with this reason. A
+	// switched session whose org could not be verified is read-only this way.
+	WritesBlocked string
 }
 
 // Session is a snapshot; callers cannot change its identity or policy.
@@ -58,6 +64,12 @@ func (s *Session) Profile() string { return s.options.Profile }
 func (s *Session) OrgID() string   { return s.options.OrgID }
 func (s *Session) Role() string    { return s.options.Role }
 func (s *Session) Epoch() uint64   { return s.options.Epoch }
+func (s *Session) Gate() *Gate {
+	if s == nil {
+		return nil
+	}
+	return s.options.Gate
+}
 func (s *Session) Hosts() api.ResolvedHosts {
 	h := s.options.Hosts
 	h.Overridden = append([]string(nil), h.Overridden...)
@@ -296,6 +308,9 @@ func (s *Session) Check(a Action) error {
 	case "read-only":
 		return nil
 	case "mutating", "destructive":
+		if s.options.WritesBlocked != "" {
+			return errors.New(s.options.WritesBlocked)
+		}
 		if s.options.Role != "" {
 			return fmt.Errorf("profile %q does not permit tenant writes", s.options.Profile)
 		}

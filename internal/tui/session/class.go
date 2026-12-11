@@ -12,5 +12,5 @@ func (s *Session) Class(path string) (string, bool) {
 // Writable reports whether this session may perform tenant writes: it must
 // have an attached profile (N9 fails closed) and no restrictive role.
 func (s *Session) Writable() bool {
-	return s != nil && s.options.Profile != "" && s.options.Role == ""
+	return s != nil && s.options.Profile != "" && s.options.Role == "" && s.options.WritesBlocked == ""
 }
