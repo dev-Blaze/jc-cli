@@ -316,7 +316,8 @@ func planStepLines(specs []recipeStepSpec) string {
 func recipeHiddenFlag(flag string) bool {
 	name := strings.ToLower(strings.TrimLeft(flag, "-"))
 	switch name {
-	case "h", "header", "d", "data", "data-raw", "body", "b":
+	case "h", "header", "d", "data", "data-raw", "body", "b",
+		"values", "setting", "settings", "settings-json", "config", "conditions", "param":
 		return true
 	}
 	for _, w := range []string{"pass", "pwd", "cookie", "jwt", "session", "signature", "code", "token", "secret", "auth", "key", "cred", "otp"} {
@@ -336,6 +337,15 @@ func redactedCommand(toks []string) string {
 	for i, tok := range toks {
 		tok = capSentinelRe.ReplaceAllString(tok, "{$1}")
 		switch {
+		case flag != "" && recipeHiddenFlag(flag): // even a value that starts with "-"
+			out[i], flag = "[redacted]", ""
+		case flag == "" && strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 2:
+			// -dVALUE or a cluster like -vd VALUE: the attached tail and the next
+			// argument may be a body; show only its first letter and hide the next argument too.
+			// shortcut: skipped right after a bare flag (so "--sort -lastContact" stays
+			// readable), which lets "-t -dVALUE" print; replace the denylist with a
+			// per-command flag allowlist from the cobra manifest when this matters.
+			out[i], flag = tok[:2]+"[redacted]", "-d"
 		case strings.HasPrefix(tok, "-") && len(tok) > 1:
 			name, val, hasEq := strings.Cut(tok, "=")
 			if hasEq && recipeHiddenFlag(name) {
@@ -347,8 +357,6 @@ func redactedCommand(toks []string) string {
 			} else {
 				out[i], flag = tok, tok
 			}
-		case flag != "" && recipeHiddenFlag(flag):
-			out[i], flag = "[redacted]", ""
 		default:
 			label := "arg"
 			if flag != "" {

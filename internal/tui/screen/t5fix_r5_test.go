@@ -22,6 +22,17 @@ func TestR5FixRedactedCommandHidesHeadersBodiesAndCredentialFlags(t *testing.T) 
 		{"users", "create", "--password=S3CRET"},
 		{"x", "--cookie", "S3CRET", "--jwt", "S3CRET", "--session", "S3CRET"},
 		{"x", "--mfa-code", "S3CRET", "--code=S3CRET"},
+		// recheck R-a..R-c: attached short values, clusters, dash-led values, body-carrying flags
+		{"api", "post", "/x", "-dS3CRET"},
+		{"api", "post", "/x", "-vd", "S3CRET"},
+		{"api", "post", "/x", "-fd", "S3CRET"},
+		{"api", "post", "/x", "-d", "-S3CRET"},
+		{"apple-mdm", "payloads", "create-policy", "x", "--values", "Password=S3CRET"},
+		{"apple-mdm", "payloads", "create-policy", "x", "--values=Password=S3CRET"},
+		{"windows-mdm", "oma-uri", "create-policy", "--setting", "uri=./x,value=S3CRET"},
+		{"apps", "create", "--settings-json", `{"idpCertificate":"S3CRET"}`, "--config", "S3CRET"},
+		{"auth-policies", "create", "--conditions", "S3CRET"},
+		{"api", "get", "/x", "--param", "token=S3CRET"},
 	} {
 		if got := redactedCommand(toks); strings.Contains(got, "S3CRET") {
 			t.Errorf("%q -> %s", toks, got)
@@ -82,5 +93,12 @@ func TestR5FixWindowsSecretShapes(t *testing.T) {
 		if secretText(u) {
 			t.Errorf("%q wrongly treated as secret", u)
 		}
+	}
+}
+
+func TestR5FixBuiltinSortValueStaysReadable(t *testing.T) {
+	toks := []string{"devices", "list", "--fields", "displayName,hostname,os,lastContact", "-t", "--sort", "-lastContact"}
+	if got := redactedCommand(toks); got != "devices list --fields displayName,hostname,os,lastContact -t --sort -lastContact" {
+		t.Fatalf("built-in recipe step altered: %s", got)
 	}
 }
