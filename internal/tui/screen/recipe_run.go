@@ -92,6 +92,7 @@ type RecipeRunScreen struct {
 	plans       []recipe.StepPlan
 	specs       []recipeStepSpec
 	vars        []string // redacted "name = value" lines
+	secretVals  []string // values of vars shown redacted; masked wherever else they appear
 	readOnly    bool     // every step is read-only under the session: no write gate
 	started     bool
 
@@ -256,9 +257,22 @@ func (s *RecipeRunScreen) redactedVars() []string {
 	sort.Strings(names)
 	out := make([]string, 0, len(names))
 	for _, n := range names {
-		out = append(out, fmt.Sprintf("%s = %v", safe(n), safe(fmt.Sprint(vars[n]))))
+		shown := fmt.Sprint(vars[n])
+		if shown != resolved[n] && resolved[n] != "" {
+			// The redactor changed it: it is a secret wherever it appears.
+			s.secretVals = append(s.secretVals, resolved[n])
+		}
+		out = append(out, fmt.Sprintf("%s = %v", safe(n), safe(shown)))
 	}
 	return out
+}
+
+// mask hides the value of every redacted variable inside display text.
+func (s *RecipeRunScreen) mask(text string) string {
+	for _, v := range s.secretVals {
+		text = strings.ReplaceAll(text, v, "[redacted]")
+	}
+	return text
 }
 
 // openConfirm asks for the explicit confirmation. Only lowercase y confirms.
@@ -613,7 +627,7 @@ func (s *RecipeRunScreen) reviewLines() []string {
 	}
 	for i, sp := range s.specs {
 		out = append(out, fmt.Sprintf("  %d. %s  %s", i+1, safe(sp.name), s.classText(sp)))
-		out = append(out, "       "+safe(redactedCommand(sp.toks)))
+		out = append(out, "       "+safe(s.mask(redactedCommand(sp.toks))))
 		if !sp.run {
 			out = append(out, "       "+style.DimRow.Render("skipped: when condition is false"))
 		}
