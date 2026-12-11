@@ -569,7 +569,7 @@ func (l *ListScreen) Bindings() []binding.Binding {
 		adv(groupAct, 75, "n", newDesc, []string{"n"}, l.create, func() bool { return createOK }),
 		hid(l.create, func() bool { return createKnown && !createOK }, "n"),
 		adv(groupAct, 65, "m", moreDesc, []string{"m"}, l.loadMore, canMore),
-		adv(groupAct, 64, "space", "mark", []string{"space"}, l.toggleMark, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
+		adv(groupAct, 64, "space", "mark", []string{" "}, l.toggleMark, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
 		adv(groupAct, 63, "V", "mark range", []string{"V"}, l.markRange, func() bool { return !picker && !l.provisional && l.focusedID() != "" }),
 		adv(groupAct, 60, "y", "copy id", []string{"y"}, l.copySelectedID, rows),
 		hid(func() tea.Cmd {
