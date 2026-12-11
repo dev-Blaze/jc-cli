@@ -821,6 +821,16 @@ func (s *WorkflowAuthoringScreen) fillView() string {
 			lines = append(lines, "  "+line)
 		}
 	}
+	// Headings render as two rows: flatten so the window counts rows, and keep
+	// the focus on the selected row's new index.
+	flat := make([]string, 0, len(lines))
+	for i, l := range lines {
+		if i == focus {
+			focus = len(flat)
+		}
+		flat = append(flat, strings.Split(l, "\n")...)
+	}
+	lines = flat
 	var fixed []string
 	if s.err != "" {
 		fixed = append(fixed, style.Error.Render(safe(s.err)))

@@ -25,9 +25,19 @@ type t53Pager struct {
 
 func (p *t53Pager) resize(w, h int) { p.w, p.h = w, h }
 
+// t53Flat splits lines that carry their own line breaks (a styled heading can
+// render as two rows), so every entry is exactly one terminal row.
+func t53Flat(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, strings.Split(l, "\n")...)
+	}
+	return out
+}
+
 func (p *t53Pager) wrapped() []string {
 	var out []string
-	for _, l := range p.src() {
+	for _, l := range t53Flat(p.src()) {
 		if p.w <= 0 {
 			out = append(out, l)
 			continue

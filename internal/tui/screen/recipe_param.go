@@ -273,10 +273,12 @@ func (s *RecipeParamFormScreen) View() string {
 		if i == focus {
 			focusW = len(wrapped)
 		}
-		if s.width > 0 {
-			wrapped = append(wrapped, wrapCells(l, s.width)...)
-		} else {
-			wrapped = append(wrapped, l)
+		for _, row := range strings.Split(l, "\n") { // a styled heading may be two rows
+			if s.width > 0 {
+				wrapped = append(wrapped, wrapCells(row, s.width)...)
+			} else {
+				wrapped = append(wrapped, row)
+			}
 		}
 	}
 	budget := 0

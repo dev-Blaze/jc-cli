@@ -55,7 +55,7 @@ func installRunner(t *testing.T, r *t53Runner) {
 // returns a function that waits until the executor has closed it.
 func drainRun(s *RecipeRunScreen) func() {
 	done := make(chan struct{})
-	rd := s.pipeReader
+	rd, fin := s.pipeReader, s.finished
 	go func() {
 		defer close(done)
 		for rd != nil {
@@ -65,10 +65,15 @@ func drainRun(s *RecipeRunScreen) func() {
 		}
 	}()
 	return func() {
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			panic("run did not finish")
+		for _, c := range []chan struct{}{done, fin} {
+			if c == nil {
+				continue
+			}
+			select {
+			case <-c:
+			case <-time.After(5 * time.Second):
+				panic("run did not finish")
+			}
 		}
 	}
 }

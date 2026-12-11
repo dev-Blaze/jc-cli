@@ -53,6 +53,11 @@ func runRecipeScreen(t *testing.T, rec *recipe.Recipe, params map[string]string,
 		case <-time.After(5 * time.Second):
 			t.Fatal("run did not finish")
 		}
+		select {
+		case <-s.finished: // the executor has released its lease and stopped using globals
+		case <-time.After(5 * time.Second):
+			t.Fatal("executor did not return")
+		}
 	}
 	mu.Lock()
 	defer mu.Unlock()

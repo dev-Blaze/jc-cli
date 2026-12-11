@@ -454,3 +454,85 @@ func TestT53EveryStateExposesBindings(t *testing.T) {
 		})
 	}
 }
+
+// No T-5.3 state overflows or cuts at 80x24, 60x16 or 200x50, with plain content
+// and with long, wide or many-line content.
+func TestT53FramesFit(t *testing.T) {
+	rw := t36WritableSession
+	long := strings.Repeat("wide-value-", 20)
+	bigRecipe := &recipe.Recipe{Name: "big-recipe-" + long, Description: long, Parameters: nil}
+	for i := 0; i < 25; i++ {
+		bigRecipe.Parameters = append(bigRecipe.Parameters, recipe.Parameter{Name: "p" + string(rune('a'+i)), Description: long})
+		bigRecipe.Steps = append(bigRecipe.Steps, recipe.Step{Name: "step-" + long, Command: "users create --username {{ ." + "p" + string(rune('a'+i)) + " }}"})
+	}
+	params := map[string]string{}
+	for _, p := range bigRecipe.Parameters {
+		params[p.Name] = long
+	}
+	states := append(t53States(), []t36State{
+		{"param form many fields", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			s := NewRecipeParamFormScreen(bigRecipe)
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			d.Key("tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab", "tab")
+			return d, s
+		}},
+		{"run review long", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			s := NewRecipeRunScreen(bigRecipe, params, false)
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			d.Key("G")
+			return d, s
+		}},
+		{"run confirm long", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			s := NewRecipeRunScreen(bigRecipe, params, false)
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			d.Key("enter")
+			return d, s
+		}},
+		{"run done long output", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			r := &recipe.Recipe{Name: "o", Steps: []recipe.Step{{Name: "s", Command: "users list"}}}
+			s := NewRecipeRunScreen(r, nil, false)
+			s.steps[0].status = "done"
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			d.Send(recipeDoneMsg{result: &recipe.ExecutionResult{Steps: []recipe.StepResult{{Name: "s", Status: "success", Output: strings.Repeat(long+"\n", 60)}}}})
+			return d, s
+		}},
+		{"workflow fill many rows", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			s := authorScreen(t, authorTemplateDSL)
+			s.input.SetValue("w")
+			for i := 0; i < 30; i++ {
+				s.rows = append(s.rows, wfPlaceholderRow{Marker: "REPLACE_WITH_X" + string(rune('A'+i%26)) + string(rune('a'+i/26)), Kind: s.rows[0].Kind})
+			}
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			d.Key("enter")
+			d.Key("G")
+			s.cursor = len(s.rows) - 1
+			return d, s
+		}},
+		{"bundle failure long", 0, func(e *uxEnv, w, h int) (*uxDriver, tui.Screen) {
+			s := NewBundleApplyScreen(testTUIBundle(t))
+			s.stage = bundleApplyStageDone
+			s.err = "apply failed at x: " + long + "\n3 object(s) were already created and were NOT rolled back:\n  jc policies delete a1        # " + long
+			s.result = &bundle.ApplyResult{Created: []bundle.CreatedResource{{Kind: "policy", Name: long, ID: "a1"}}}
+			d := t36Mount(e, NewHomeScreen(tui.BuildRegistry()), w, h, rw())
+			d.Send(tui.PushScreenMsg{Screen: s})
+			return d, s
+		}},
+	}...)
+	for _, st := range states {
+		for _, sz := range [][2]int{{80, 24}, {60, 16}, {200, 50}} {
+			t.Run(st.name+"/"+strings.Join([]string{string(rune('0' + sz[0]/100)), ""}, ""), func(t *testing.T) {
+				e := newUXEnv(t)
+				d, _ := st.build(e, sz[0], sz[1])
+				d.Settle()
+				if f := d.Frame(); len(f.Flags()) > 0 || len(f.Cut) > 0 {
+					t.Errorf("%dx%d: %v cut=%v\n%s", sz[0], sz[1], f.Flags(), f.Cut, d.View())
+				}
+			})
+		}
+	}
+}

@@ -95,6 +95,7 @@ type RecipeRunScreen struct {
 	secretVals  []string // values of vars shown redacted; masked wherever else they appear
 	readOnly    bool     // every step is read-only under the session: no write gate
 	started     bool
+	finished    chan struct{} // closed when the executor goroutine has fully returned
 
 	confirm    *component.Confirm
 	authorized *session.Action
@@ -290,13 +291,13 @@ func (s *RecipeRunScreen) openConfirm() tea.Cmd {
 		s.confirm = component.NewSimpleConfirm(fmt.Sprintf("Run %d read-only step(s) of recipe %s?", n, safe(s.recipe.Name)), func() { s.confirmed = true })
 	} else {
 		plan := session.NewPlan(s.session, s.action, nil, s.recipe.Name)
-		var shown []string
-		for i, sp := range s.specs {
+		counts := map[string]int{}
+		for _, sp := range s.specs {
 			if sp.run {
-				shown = append(shown, fmt.Sprintf("step %d: %s [%s]", i+1, safe(sp.name), t53Class(sp.class)))
+				counts[t53Class(sp.class)]++
 			}
 		}
-		plan.AlsoShow(shown...)
+		plan.AlsoShow(fmt.Sprintf("steps: %d read-only, %d mutating, %d destructive", counts["read-only"], counts["mutating"], counts["destructive"]))
 		s.confirm = component.NewConfirm(s.session, plan, func(a session.Action) { s.authorized = &a })
 	}
 	s.confirm.SetSize(s.width, s.height)
@@ -375,7 +376,10 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 	s.pipeReader = bufio.NewReader(s.pipeR)
 
 	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.stepDispatcher(start), s.pipeW, s.scope
+	s.finished = make(chan struct{})
+	finished := s.finished
 	go func() {
+		defer close(finished)
 		defer release() // the lease ends with the executor, not with the screen
 		result, err := r.Execute(dispatcher, params, pipeW)
 		_ = pipeW.Close()
@@ -622,6 +626,12 @@ func (s *RecipeRunScreen) reviewLines() []string {
 	if d := strings.TrimSpace(s.recipe.Description); d != "" {
 		out = append(out, "  "+style.DimRow.Render(safe(d)))
 	}
+	if warns := captureWarnings(s.specs); len(warns) > 0 {
+		out = append(out, "", style.Error.Render("Warning"))
+		for _, w := range warns {
+			out = append(out, "  "+safe(w))
+		}
+	}
 	if len(s.specs) > 0 {
 		out = append(out, "", style.SectionHeader.Render(fmt.Sprintf("Steps (%d)", len(s.specs))))
 	}
@@ -636,12 +646,6 @@ func (s *RecipeRunScreen) reviewLines() []string {
 		out = append(out, "", style.SectionHeader.Render("Variables"))
 		for _, v := range s.vars {
 			out = append(out, "  "+v)
-		}
-	}
-	if warns := captureWarnings(s.specs); len(warns) > 0 {
-		out = append(out, "", style.Error.Render("Warning"))
-		for _, w := range warns {
-			out = append(out, "  "+safe(w))
 		}
 	}
 	if s.planMode {
