@@ -543,6 +543,7 @@ func uxbCases() []uxbCase {
 		uxbOwn("insights form", "InsightsFormScreen", rw, false, func(e *uxEnv) tui.Screen { uxbEvents(e, 5); return insights(e) }, nil),
 		uxbOwn("insights event typing", "InsightsFormScreen", rw, false, func(e *uxEnv) tui.Screen { uxbEvents(e, 5); return insights(e) }, uxbSeq(uxbKeys("j", "j"), uxbType("user_lo"))),
 		uxbOwn("insights results", "InsightsFormScreen", rw, false, func(e *uxEnv) tui.Screen { uxbEvents(e, 5); return insights(e) }, uxbKeys("enter")),
+		uxbOwn("insights results follow", "InsightsFormScreen", rw, false, func(e *uxEnv) tui.Screen { uxbEvents(e, 5); return insights(e) }, uxbKeys("enter", "f")),
 		uxbOwn("event detail", "EventDetailScreen", rw, false, func(*uxEnv) tui.Screen {
 			return NewEventDetailScreen(json.RawMessage(`{"id":"evt1","timestamp":"2024-05-01T12:00:00Z","service":"sso","event_type":"sso_auth","success":true,"initiated_by":{"type":"user","username":"user03"}}`))
 		}, nil),
@@ -564,8 +565,18 @@ func uxbCases() []uxbCase {
 		uxbOwn("password policy", "PasswordPolicyScreen", rw, false, func(e *uxEnv) tui.Screen { orgs(e); return NewPasswordPolicyScreen() }, nil),
 		uxbOwn("password policy read_only", "PasswordPolicyScreen", ro, false, func(e *uxEnv) tui.Screen { orgs(e); return NewPasswordPolicyScreen() }, nil),
 		uxbOwn("password policy edited", "PasswordPolicyScreen", rw, false, func(e *uxEnv) tui.Screen { orgs(e); return NewPasswordPolicyScreen() }, uxbKeys("space")),
+		func() uxbCase {
+			c := uxbOwn("password policy plan", "PasswordPolicyScreen", rw, false, func(e *uxEnv) tui.Screen { orgs(e); return NewPasswordPolicyScreen() }, uxbKeys("space", "ctrl+s"))
+			c.Confirm = true
+			return c
+		}(),
 		uxbOwn("device settings", "DeviceSettingsScreen", rw, false, func(e *uxEnv) tui.Screen { t58DeviceRoutes(e, &t58Device{}); return NewDeviceSettingsScreen() }, nil),
 		uxbOwn("device settings edited", "DeviceSettingsScreen", rw, false, func(e *uxEnv) tui.Screen { t58DeviceRoutes(e, &t58Device{}); return NewDeviceSettingsScreen() }, uxbKeys("space")),
+		func() uxbCase {
+			c := uxbOwn("device settings plan", "DeviceSettingsScreen", rw, false, func(e *uxEnv) tui.Screen { t58DeviceRoutes(e, &t58Device{}); return NewDeviceSettingsScreen() }, uxbKeys("space", "ctrl+s"))
+			c.Confirm = true
+			return c
+		}(),
 		uxbOwn("device settings read_only", "DeviceSettingsScreen", ro, false, func(e *uxEnv) tui.Screen { t58DeviceRoutes(e, &t58Device{}); return NewDeviceSettingsScreen() }, nil),
 
 		// ---- Apple MDM ----
@@ -576,6 +587,7 @@ func uxbCases() []uxbCase {
 		uxbOwn("apple payload show", "AppleMDMPayloadsShowScreen", rw, false, func(e *uxEnv) tui.Screen { return NewAppleMDMPayloadsShowScreen(apple(e.t)) }, nil),
 		uxbOwn("apple payload show read_only", "AppleMDMPayloadsShowScreen", ro, false, func(e *uxEnv) tui.Screen { return NewAppleMDMPayloadsShowScreen(apple(e.t)) }, nil),
 		uxbOwn("apple payload form", "AppleMDMPayloadsFormScreen", rw, false, func(e *uxEnv) tui.Screen { return NewAppleMDMPayloadsFormScreen(apple(e.t)) }, nil),
+		uxbOwn("apple payload form discard", "AppleMDMPayloadsFormScreen", rw, false, func(e *uxEnv) tui.Screen { return NewAppleMDMPayloadsFormScreen(apple(e.t)) }, uxbSeq(uxbType("x"), uxbKeys("esc"))),
 		uxbOwn("apple payload form read_only", "AppleMDMPayloadsFormScreen", ro, false, func(e *uxEnv) tui.Screen { return NewAppleMDMPayloadsFormScreen(apple(e.t)) }, nil),
 		uxbOwn("apple payload authoring", "AppleMDMPayloadsAuthoringScreen", rw, false, func(e *uxEnv) tui.Screen {
 			s := NewAppleMDMPayloadsAuthoringScreen(apple(e.t))
@@ -601,6 +613,15 @@ func uxbCases() []uxbCase {
 			d.add(uxCSPSettings()[1])
 			return NewWindowsMDMOMAURIFormScreen(d)
 		}, nil),
+		func() uxbCase {
+			c := uxbOwn("oma form plan", "WindowsMDMOMAURIFormScreen", rw, false, func(*uxEnv) tui.Screen {
+				d := &windowsMDMDraft{}
+				d.add(uxCSPSettings()[0])
+				return NewWindowsMDMOMAURIFormScreen(d)
+			}, uxbKeys("ctrl+s"))
+			c.Confirm = true
+			return c
+		}(),
 		uxbOwn("oma form read_only", "WindowsMDMOMAURIFormScreen", ro, false, func(*uxEnv) tui.Screen {
 			d := &windowsMDMDraft{}
 			d.add(uxCSPSettings()[0])
@@ -639,3 +660,45 @@ func uxbCases() []uxbCase {
 
 var _ = reflect.TypeOf
 var _ = os.Getenv
+
+// The palette is an overlay, not a screen: it is opened by the shell global and
+// owns the keyboard. Its footer is its own bindings, typing is literal (q, :, ?
+// reach the query), Esc closes it and restores the screen exactly.
+func TestUXReachPaletteOverlayModes(t *testing.T) {
+	e := newUXEnv(t)
+	uxbRoutes(e)
+	r := uxbMountOn(e, 100, 30, uxbSession(""), NewHomeScreen(tui.BuildRegistry()), true)
+	before := r.d.View()
+	r.d.Key(":")
+	r.d.Settle()
+	if !r.app.OverlayOpen() {
+		t.Fatal(": did not open the palette")
+	}
+	foot := uxFooter(r.d.View())
+	for _, banned := range []string{"q:quit", "ctrl+o:back", "H:home", "f2:dashboard", "F1:help", ":palette"} {
+		if strings.Contains(foot, banned) {
+			t.Errorf("palette footer offers %q while it owns the keyboard: %q", banned, foot)
+		}
+	}
+	if !strings.Contains(foot, "esc:") {
+		t.Errorf("palette footer does not say how to leave: %q", foot)
+	}
+	r.d.Type("q:?")
+	r.d.Settle()
+	if r.d.Quit() || !r.app.OverlayOpen() {
+		t.Fatal("typed q/:/? acted on the shell instead of reaching the palette query")
+	}
+	r.d.Key("esc")
+	r.d.Settle()
+	if r.app.OverlayOpen() || r.d.View() != before {
+		t.Errorf("closing the palette did not restore the screen:\n%s", r.d.View())
+	}
+	// Palette keys and F1 while the palette is open.
+	r.d.Key(":")
+	r.d.Settle()
+	r.d.Key("f1")
+	r.d.Settle()
+	if !r.app.OverlayOpen() || r.top().Title() == "Help" {
+		t.Error("F1 opened help over the palette; the overlay's own footer is the help")
+	}
+}
