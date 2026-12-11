@@ -10,9 +10,11 @@ import (
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
-	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
@@ -49,9 +51,14 @@ type mfaOverviewData struct {
 type MFAOverviewScreen struct {
 	loading bool
 	err     string
+	have    bool      // data holds a successful read (it stays on screen through a failed refresh)
+	updated time.Time // when that read finished
 	data    mfaOverviewData
 	spinner spinner.Model
 	scroll  int
+
+	fetcher    *fetch.Fetcher // its page cache holds the dashboard's user read
+	fetcherSet bool
 
 	width, height int
 }
@@ -64,18 +71,41 @@ type mfaOverviewLoadedMsg struct {
 
 func NewMFAOverviewScreen() *MFAOverviewScreen {
 	sp := spinner.New()
-	sp.Spinner = spinner.Dot
+	sp.Spinner = style.Glyphs().Spinner
 	sp.Style = style.Spinner
-	return &MFAOverviewScreen{spinner: sp, loading: true}
+	return &MFAOverviewScreen{spinner: sp, loading: true, fetcher: fetch.NewFetcher()}
+}
+
+// SetFetcher injects a fetcher (tests).
+func (s *MFAOverviewScreen) SetFetcher(f *fetch.Fetcher) { s.fetcher, s.fetcherSet = f, true }
+
+// SetSession attaches the session; its page cache is shared with the dashboard.
+func (s *MFAOverviewScreen) SetSession(v *session.Session) {
+	if v != nil && v.Fetcher() != nil && !s.fetcherSet {
+		s.fetcher = v.Fetcher()
+	}
 }
 
 func (s *MFAOverviewScreen) Title() string { return "MFA Overview" }
 
 func (s *MFAOverviewScreen) Init() tea.Cmd {
+	if style.Plain() {
+		return s.loadCmd() // no animation in plain mode
+	}
 	return tea.Batch(s.spinner.Tick, s.loadCmd())
 }
 
-func (s *MFAOverviewScreen) loadCmd() tea.Cmd {
+// loadCmd reads the aggregate, using a fresh cached user read if there is one.
+func (s *MFAOverviewScreen) loadCmd() tea.Cmd { return s.loadOpt(false) }
+
+// usersKey is the dashboard's whole-user read: the same query, so the page
+// cache can serve one to the other.
+func mfaUsersKey() fetch.PageKey {
+	return fetch.PageKey{Kind: "dash", Resource: "users", Query: listQuery{}.identity(), Order: fmt.Sprintf("cap=%d", dashRecordCap)}
+}
+
+func (s *MFAOverviewScreen) loadOpt(refresh bool) tea.Cmd {
+	cache := s.fetcher
 	return func() tea.Msg {
 		client, err := newV1ClientForMFAOverview()
 		if err != nil {
@@ -115,12 +145,19 @@ func (s *MFAOverviewScreen) loadCmd() tea.Cmd {
 		data.RequireAdminMFA = org.Settings.RequireAdminMFA
 		data.AllowUnenrolledPWR = org.Settings.PasswordPolicy.AllowUnenrolledMFAPasswordReset
 
-		// Per-user enrollment aggregation.
-		users, err := client.ListAll(ctx, "/systemusers", api.ListOptions{})
-		if err != nil {
-			return mfaOverviewLoadedMsg{err: fmt.Errorf("listing users: %w", err)}
+		// Per-user enrollment aggregation. A complete, fresh read of the
+		// same users (the dashboard's) is reused; a manual refresh bypasses it.
+		var rows []json.RawMessage
+		if cp, stale, ok := cache.CachedPage(mfaUsersKey(), refresh); ok && !stale && cp.Complete {
+			rows = cp.Rows
+		} else {
+			users, err := client.ListAll(ctx, "/systemusers", api.ListOptions{})
+			if err != nil {
+				return mfaOverviewLoadedMsg{err: fmt.Errorf("listing users: %w", err)}
+			}
+			rows = users.Data
 		}
-		for i, raw := range users.Data {
+		for i, raw := range rows {
 			var u struct {
 				Username string `json:"username"`
 				MFA      struct {
@@ -129,7 +166,7 @@ func (s *MFAOverviewScreen) loadCmd() tea.Cmd {
 				MFAEnrollment map[string]any `json:"mfaEnrollment"`
 			}
 			if err := json.Unmarshal(raw, &u); err != nil {
-				return mfaOverviewLoadedMsg{err: fmt.Errorf("user %d of %d did not decode: %w — the list would be incomplete", i+1, len(users.Data), err)}
+				return mfaOverviewLoadedMsg{err: fmt.Errorf("user %d of %d did not decode: %w — the list would be incomplete", i+1, len(rows), err)}
 			}
 			data.TotalUsers++
 			if u.MFA.Exclusion {
@@ -155,6 +192,7 @@ func (s *MFAOverviewScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = m.Width, m.Height
+		s.clamp()
 		return s, nil
 	case spinner.TickMsg:
 		if s.loading {
@@ -166,24 +204,30 @@ func (s *MFAOverviewScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case mfaOverviewLoadedMsg:
 		s.loading = false
 		if m.err != nil {
-			s.err = m.err.Error()
+			s.err = m.err.Error() // a read already on screen stays
 			return s, nil
 		}
-		s.data = m.data
+		s.data, s.err, s.have, s.updated = m.data, "", true, time.Now()
+		s.clamp()
 		return s, nil
 	case tea.KeyMsg:
 		switch m.String() {
 		case "esc":
-			return s, func() tea.Msg { return tui.PopScreenMsg{} }
+			return s, popCmd()
 		case "r":
 			if !s.loading {
-				s.loading, s.err, s.scroll = true, "", 0
-				return s, tea.Batch(s.spinner.Tick, s.loadCmd())
+				s.loading, s.err = true, ""
+				if style.Plain() {
+					return s, s.loadOpt(true)
+				}
+				return s, tea.Batch(s.spinner.Tick, s.loadOpt(true))
 			}
 		case "up", "k":
-			s.scroll = clampScroll(s.scroll-1, len(s.bodyLines()))
+			s.scroll--
+			s.clamp()
 		case "down", "j":
-			s.scroll = clampScroll(s.scroll+1, len(s.bodyLines()))
+			s.scroll++
+			s.clamp()
 		}
 	}
 	return s, nil
@@ -196,18 +240,25 @@ func onOff(b bool) string {
 	return "off"
 }
 
-// bodyLines builds the whole dashboard body (org settings, enrollment
-// aggregation, per-factor counts, the full not-enrolled list) so the
-// View can window it and keep the Admin-Portal note + footer visible.
-// Windowing lets the not-enrolled list show every name (scrollable)
-// rather than an arbitrary cap.
+// bodyLines builds the whole dashboard body (state line, org settings,
+// enrollment aggregation, per-factor counts, the full not-enrolled list) so
+// the View can window it. Windowing lets the not-enrolled list show every
+// name (scrollable) rather than an arbitrary cap.
 func (s *MFAOverviewScreen) bodyLines() []string {
 	d := s.data
 	var lines []string
-	lines = append(lines, style.SectionHeader.Render("Org settings"),
+	state := "updated " + timeText(s.updated)
+	switch {
+	case s.loading:
+		state += " | refreshing"
+	case s.err != "":
+		state += " | refresh failed: " + safe(s.err) + " (r retry)"
+	}
+	lines = append(lines, style.Subtitle.Render(state), "")
+	lines = append(lines, mfaHeader.Render("Org settings"),
 		fmt.Sprintf("  %-42s %s", "Require MFA for administrators", onOff(d.RequireAdminMFA)),
 		fmt.Sprintf("  %-42s %s", "Password reset without MFA enrollment", onOff(d.AllowUnenrolledPWR)),
-		"", style.SectionHeader.Render("User enrollment"))
+		"", mfaHeader.Render("User enrollment"))
 	overall := fmt.Sprintf("%d of %d users enrolled", d.Enrolled, d.TotalUsers)
 	if d.Enrolled == d.TotalUsers && d.TotalUsers > 0 {
 		lines = append(lines, "  "+style.Success.Render(overall))
@@ -222,31 +273,83 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 		lines = append(lines, fmt.Sprintf("  %-42s %d/%d", f.Label, d.FactorCounts[f.Key], d.TotalUsers))
 	}
 	if len(d.NotEnrolled) > 0 {
-		lines = append(lines, "", style.SectionHeader.Render(fmt.Sprintf("Not enrolled (%d)", len(d.NotEnrolled))))
+		lines = append(lines, "", mfaHeader.Render(fmt.Sprintf("Not enrolled (%d)", len(d.NotEnrolled))))
 		for _, name := range d.NotEnrolled {
-			lines = append(lines, "  "+name)
+			lines = append(lines, "  "+safe(name))
 		}
 	}
 	return lines
 }
 
+// mfaHeader is a one-line section header (style.SectionHeader draws a rule and
+// a margin: several lines, and box-drawing characters in plain mode).
+var mfaHeader = lipgloss.NewStyle().Bold(true).Foreground(style.ColorPrimary)
+
+const mfaNote = "Factor configuration (TOTP/WebAuthn/Push settings) is Admin Portal-only — no public API. Duo lives under Access → Duo Security."
+
+func (s *MFAOverviewScreen) w() int {
+	if s.width <= 0 {
+		return 80
+	}
+	return s.width
+}
+
+// noteLines is the Admin-Portal note wrapped to the width.
+func (s *MFAOverviewScreen) noteLines() []string {
+	return strings.Split(lipgloss.NewStyle().Width(s.w()).Render(style.Subtitle.Render(mfaNote)), "\n")
+}
+
+// window is how many body lines fit above the note (one is the position
+// line when the body overflows) and the largest scroll offset.
+func (s *MFAOverviewScreen) window() (budget, maxOff int) {
+	n := len(s.bodyLines())
+	if s.height <= 0 {
+		return n, 0
+	}
+	budget = s.height - len(s.noteLines())
+	if n <= budget {
+		return n, 0
+	}
+	budget = max(budget-1, 1)
+	return budget, n - budget
+}
+
+// showing: there is a read to show (loaded, or kept through a failed refresh).
+func (s *MFAOverviewScreen) showing() bool { return s.have }
+
+func (s *MFAOverviewScreen) clamp() {
+	_, maxOff := s.window()
+	s.scroll = max(0, min(s.scroll, maxOff))
+}
+
 func (s *MFAOverviewScreen) View() string {
+	w := s.w()
 	var b strings.Builder
 	switch {
-	case s.loading:
-		fmt.Fprintln(&b, s.spinner.View()+" Aggregating MFA posture (org settings + user enrollment)...")
+	case !s.have && s.loading:
+		busy := "Aggregating MFA posture (org settings + user enrollment)..."
+		if !style.Plain() {
+			busy = s.spinner.View() + " " + busy
+		}
+		fmt.Fprintln(&b, fit(busy, w))
 		return b.String()
-	case s.err != "":
-		fmt.Fprintln(&b, style.Error.Render("Error: "+s.err))
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, style.Subtitle.Render("r retry · Esc back"))
+	case !s.have:
+		fmt.Fprintln(&b, lipgloss.NewStyle().Width(w).Render(style.Error.Render("Error: "+safe(s.err))))
+		fmt.Fprintln(&b, style.Subtitle.Render("failed: r retry"))
 		return b.String()
 	}
-
-	// chrome: 2 footer lines (Admin-Portal note + key hints).
-	fmt.Fprintln(&b, renderWindowed(s.bodyLines(), s.scroll, s.height, 2))
-	fmt.Fprintln(&b, style.Subtitle.Render(
-		"Factor configuration (TOTP/WebAuthn/Push settings) is Admin Portal-only — no public API. Duo lives under Access → Duo Security."))
-	fmt.Fprintln(&b, style.Subtitle.Render("↑/↓ scroll · r refresh · Esc back"))
+	lines := s.bodyLines()
+	budget, maxOff := s.window()
+	off := max(0, min(s.scroll, maxOff))
+	end := min(off+budget, len(lines))
+	for _, l := range lines[off:end] {
+		fmt.Fprintln(&b, fit(l, w))
+	}
+	if maxOff > 0 {
+		fmt.Fprintln(&b, style.Subtitle.Render(fit(fmt.Sprintf("lines %d-%d of %d (j/k scroll)", off+1, end, len(lines)), w)))
+	}
+	for _, l := range s.noteLines() {
+		fmt.Fprintln(&b, l)
+	}
 	return b.String()
 }
