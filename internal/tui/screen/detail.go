@@ -754,7 +754,7 @@ func (d *DetailScreen) Bindings() []binding.Binding {
 		bs = append(bs, adv(groupNav, 74, "t", "translation rules", []string{"t"}, d.translationRules, func() bool { return loaded && d.id != "" }))
 	}
 	if _, ok := d.insightsScope(); ok {
-		bs = append(bs, adv(groupAct, 4, "i", "insights", []string{"i"}, d.insights, nil))
+		bs = append(bs, adv(groupAct, 55, "i", "insights", []string{"i"}, d.insights, nil))
 	}
 	if loaded && !d.inflight() && !d.actPreviewing {
 		bs = append(bs, providerBindings(d.session, DetailObject{ResourceKey: d.entry.Key, ID: d.id, Name: d.name, Data: d.data}, bs)...)

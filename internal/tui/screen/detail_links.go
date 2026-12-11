@@ -288,12 +288,20 @@ func ParseInsightsScope(s string) (kind, value string, ok bool) {
 	return kind, value, true
 }
 
-// insights opens Directory Insights scoped to this object.
-func (d *DetailScreen) insights() tea.Cmd {
+// insightsDestination is where i goes: the Insights screen scoped to this object.
+func (d *DetailScreen) insightsDestination() (Destination, bool) {
 	scope, ok := d.insightsScope()
+	if !ok {
+		return Destination{}, false
+	}
+	return Destination{Destination: session.Destination{Resource: "insights", InsightsScope: scope}, Label: "Insights"}, true
+}
+
+// insights opens Directory Insights scoped to this object, through the destination resolver.
+func (d *DetailScreen) insights() tea.Cmd {
+	dest, ok := d.insightsDestination()
 	if !ok {
 		return teach("Insights: this " + strings.ToLower(d.kind()) + " has no username or ID to scope by")()
 	}
-	dest := Destination{Destination: session.Destination{Resource: "insights", InsightsScope: scope}, Label: "Insights"}
 	return NewDestinationResolver(tui.BuildRegistry()).Open(dest)
 }
