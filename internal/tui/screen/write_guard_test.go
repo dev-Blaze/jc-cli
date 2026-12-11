@@ -533,7 +533,7 @@ type guardSink struct {
 }
 
 func guardSinks() []guardSink {
-	return append(guardBaseSinks(), guardActionSinks()...)
+	return append(append(guardBaseSinks(), guardActionSinks()...), guardBulkSinks()...)
 }
 
 func guardBaseSinks() []guardSink {
