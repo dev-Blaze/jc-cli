@@ -821,3 +821,57 @@ func t51States() []t36State {
 		}, nil)},
 	}
 }
+
+// Names and IDs from the create response are tenant text: no control sequence
+// may reach the success panel.
+func TestT51CreateResponseIsSanitized(t *testing.T) {
+	e := newUXEnv(t)
+	t51Tenant(e)
+	e.Net.On("POST", "/api/v2/policies", uxJSON(`{"id":"pol\u001b[31m-9","name":"evil\u001b]0;pwn\u0007 name"}`))
+	s := NewAppleMDMPayloadsFormScreen(t51Payload())
+	d := t51Open(e, s, t51Session(""), 80, 24)
+	t51Typed(d, "P", "S")
+	d.Key("ctrl+s", "y")
+	d.Settle()
+	v := d.View()
+	if !strings.Contains(v, "Policy created") || strings.Contains(v, "\x1b[31m") || strings.Contains(v, "\x1b]") || strings.Contains(v, "\x07") {
+		t.Fatalf("success panel:\n%q", v)
+	}
+}
+
+// A decode that finishes after the operator cancelled or left must not push a screen.
+func TestT51StaleDecodeDoesNotPush(t *testing.T) {
+	s := policiesWith(t, policyRow{ID: "1", Name: "n", Template: "custom_mdm_profile_darwin"})
+	s.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	gen := s.drillGen
+	s.Update(tea.KeyMsg{Type: tea.KeyEsc}) // cancel the decode
+	if s.drilling {
+		t.Fatal("esc should cancel the decode")
+	}
+	_, cmd := s.Update(decodePolicyMsg{gen: gen, decoded: apple_mdm.DecodedPolicy{IsMulti: true}})
+	if cmd != nil {
+		t.Fatal("a cancelled decode pushed a screen")
+	}
+}
+
+// ctrl+e keeps its form-local meaning, and asks before dropping edited values.
+func TestT51CtrlEAsksWhenDirty(t *testing.T) {
+	s := NewAppleMDMPayloadsFormScreen(t51Payload())
+	s.SetSession(t51Session(""))
+	s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("draft")})
+	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyCtrlE})
+	if cmd != nil || !s.Confirming() {
+		t.Fatal("a dirty form must ask before opening the editor")
+	}
+	_, cmd = s.Update(keyRune('y'))
+	if cmd == nil {
+		t.Fatal("confirming should open the editor")
+	}
+	rep, ok := cmd().(tui.ReplaceScreenMsg)
+	if !ok {
+		t.Fatalf("got %T, want ReplaceScreenMsg", cmd())
+	}
+	if _, ok := rep.Screen.(*AppleMDMPayloadsAuthoringScreen); !ok {
+		t.Fatalf("ctrl+e opened %T", rep.Screen)
+	}
+}
