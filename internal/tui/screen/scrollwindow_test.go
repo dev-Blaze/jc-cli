@@ -147,9 +147,9 @@ func TestPasswordPolicyScreen_ShortTerminalKeepsCursorVisible(t *testing.T) {
 	if !strings.Contains(view, "more above") {
 		t.Errorf("clip marker missing in short terminal:\n%s", view)
 	}
-	// And the footer help stays on screen.
-	if !strings.Contains(view, "Ctrl+S save") {
-		t.Errorf("footer clipped:\n%s", view)
+	// The whole frame fits the height it was given.
+	if n := strings.Count(view, "\n") + 1; n > 7 {
+		t.Errorf("%d rows in a 7-row body:\n%s", n, view)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
+	"github.com/TheJumpCloud/jc-cli/internal/tui"
 )
 
 // startOrgServer stubs the V1 org endpoints. The settings object
@@ -18,11 +19,14 @@ import (
 // the save untouched — the read-modify-write contract.
 func startOrgServer(t *testing.T, putBody *[]byte) *httptest.Server {
 	t.Helper()
+	var saved json.RawMessage // the settings last PUT: a later read must show them
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/organizations":
 			_, _ = w.Write([]byte(`{"totalCount":1,"results":[{"id":"org-1","displayName":"Test Org"}]}`))
+		case r.Method == "GET" && r.URL.Path == "/organizations/org-1" && saved != nil:
+			_, _ = w.Write([]byte(`{"id":"org-1","displayName":"Test Org","settings":` + string(saved) + `}`))
 		case r.Method == "GET" && r.URL.Path == "/organizations/org-1":
 			_, _ = w.Write([]byte(`{"id":"org-1","displayName":"Test Org","settings":{
 				"newSystemUserStateDefaults":{"applicationImport":"ACTIVATED"},
@@ -42,6 +46,11 @@ func startOrgServer(t *testing.T, putBody *[]byte) *httptest.Server {
 		case r.Method == "PUT" && r.URL.Path == "/organizations/org-1":
 			body, _ := io.ReadAll(r.Body)
 			*putBody = body
+			var in struct {
+				Settings json.RawMessage `json:"settings"`
+			}
+			_ = json.Unmarshal(body, &in)
+			saved = in.Settings
 			_, _ = w.Write(body)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -80,8 +89,8 @@ func loadPasswordPolicyScreen(t *testing.T) *PasswordPolicyScreen {
 	s.SetSession(workflowTestSession())
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
 	runCmd(t, s, s.loadCmd())
-	if s.stage != ppStageEdit || s.err != "" {
-		t.Fatalf("load failed: stage=%v err=%q", s.stage, s.err)
+	if s.stage != ppStageEdit || s.loadErr != nil {
+		t.Fatalf("load failed: stage=%v err=%v", s.stage, s.loadErr)
 	}
 	return s
 }
@@ -142,8 +151,8 @@ func TestPasswordPolicyScreen_EditAndSavePreservesSiblings(t *testing.T) {
 	}
 	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
 	runCmd(t, s, cmd)
-	if s.stage != ppStageEdit || s.err != "" {
-		t.Fatalf("save failed: stage=%v err=%q", s.stage, s.err)
+	if s.stage != ppStageEdit || s.loadErr != nil || !strings.Contains(strings.Join(s.result, " "), "Saved and verified") {
+		t.Fatalf("save failed: stage=%v err=%v result=%v", s.stage, s.loadErr, s.result)
 	}
 
 	// The PUT body: full settings (sibling key preserved), edited
@@ -177,9 +186,9 @@ func TestPasswordPolicyScreen_NoChangesAndBadNumber(t *testing.T) {
 	s := loadPasswordPolicyScreen(t)
 
 	// Ctrl+S with no edits: flash, no PUT, no confirm stage.
-	s.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
-	if s.stage != ppStageEdit || s.flash != "No changes." {
-		t.Errorf("no-change save: stage=%v flash=%q", s.stage, s.flash)
+	_, cmd := s.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if f, ok := cmd().(tui.FlashMsg); s.stage != ppStageEdit || !ok || !strings.Contains(f.Text, "No changes") {
+		t.Errorf("no-change save: stage=%v flash=%#v", s.stage, f)
 	}
 	if putBody != nil {
 		t.Error("no-change save must not PUT")
@@ -224,8 +233,8 @@ func TestPasswordPolicyScreen_ShowsGroupBoundPolicies(t *testing.T) {
 	if !strings.Contains(view, "(unnamed)") {
 		t.Errorf("the unnamed default policy needs a placeholder:\n%s", view)
 	}
-	if !strings.Contains(view, "g group policies") {
-		t.Errorf("the footer should offer the drill-in when policies exist:\n%s", view)
+	if !strings.Contains(hints(s.Bindings()), "g:group policies") {
+		t.Errorf("the footer should offer the drill-in when policies exist: %q", hints(s.Bindings()))
 	}
 	// The org-default half must still be there and editable.
 	if !strings.Contains(view, "Organization password policy") {
@@ -257,13 +266,13 @@ func TestPasswordPolicyScreen_GroupHalfFailureIsIsolated(t *testing.T) {
 	s.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
 	runCmd(t, s, s.loadCmd())
 
-	if s.stage != ppStageEdit {
-		t.Fatalf("the org default must still load: stage=%v err=%q", s.stage, s.err)
+	if s.stage != ppStageEdit || !s.loaded {
+		t.Fatalf("the org default must still load: stage=%v err=%v", s.stage, s.loadErr)
 	}
-	if s.err != "" {
-		t.Errorf("the group-bound failure must not surface as the screen error: %q", s.err)
+	if s.loadErr != nil || s.err != "" {
+		t.Errorf("the group-bound failure must not surface as the screen error: %v %q", s.loadErr, s.err)
 	}
-	if s.groupErr == "" {
+	if s.groupErr == nil {
 		t.Error("the group-bound failure should be reported in its own section")
 	}
 	if !strings.Contains(s.View(), "403") {
@@ -297,8 +306,8 @@ func TestPasswordPolicyScreen_NoGroupPolicies(t *testing.T) {
 		t.Errorf("an empty group-bound list should explain what that means:\n%s", view)
 	}
 	// With nothing to open, the footer must not advertise the drill-in.
-	if strings.Contains(view, "g group policies") {
-		t.Errorf("the footer should not offer a drill-in with no policies:\n%s", view)
+	if strings.Contains(hints(s.Bindings()), "group policies") {
+		t.Errorf("the footer should not offer a drill-in with no policies: %q", hints(s.Bindings()))
 	}
 }
 

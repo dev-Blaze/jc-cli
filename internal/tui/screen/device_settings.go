@@ -122,7 +122,7 @@ func NewDeviceSettingsScreen() *DeviceSettingsScreen {
 func (s *DeviceSettingsScreen) Title() string { return "Device Settings" }
 
 // Confirming reports the plan or discard prompt, which owns the next key.
-func (s *DeviceSettingsScreen) Confirming() bool { return s.confirm != nil }
+func (s *DeviceSettingsScreen) Confirming() bool { return s.confirm != nil || s.stage == dsStageConfirm }
 
 // Busy is true while the PUTs are in flight, so the shell cannot drop the result.
 func (s *DeviceSettingsScreen) Busy() bool { return s.stage == dsStageSaving }
