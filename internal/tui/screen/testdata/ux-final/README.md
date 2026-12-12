@@ -29,7 +29,7 @@ States: Home (grid, filter, pinned row), saved query reopened, list (focus
 mid/bottom, read_only, filter typing, all fields, failed API, unconfigured 404,
 two stacked lists, marked), batch delete plan and mixed results, detail (fields,
 all fields, associations, read_only, failed, typed-name delete empty, partial,
-full and armed), create form and its validation, help modal, palette,
+full, mismatch and armed), create form and its validation, help modal, palette,
 dashboard, Insights results and event detail, Apple payload form, Windows
 OMA-URI plan, bundles, recipes, CSP catalog, long and no-org headers, and a
 tiny terminal.
@@ -48,8 +48,12 @@ Deleting a state deletes its file; a golden with no state fails the test.
 
 ## Known observations recorded in the goldens (not defects of the suite)
 
-- `detail-delete-*`: the typed-name prompt shows the phrase to type and the
-  number of characters typed, not the typed text itself.
+- `detail-delete-*` and `bulk-plan-typed`: the typed-name prompt shows the phrase
+  to type, then `Typed (N characters): [text]` with the typed text between
+  brackets (so stray spaces show; invisible characters show as `<U+XXXX>`). A
+  wrong enter adds `Input does not match. Edit it, then press enter.` until the
+  next edit (`detail-delete-mismatch`). Before T-7.4 (R7 B1) the text was not
+  echoed and a wrong enter changed nothing on screen.
 - `windows-oma-plan`: creating an OMA-URI policy is `mutating` in production
   (`classifications.go`), so its plan shows `create-policy (mutating)`, no
   WARNING and no typed phrase; confirmation is `y`. An earlier version of the

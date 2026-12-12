@@ -1,0 +1,145 @@
+# state: detail-delete-mismatch
+# witnesses: Wrong name of the same length, then enter: the text typed stays visible and 'does not match' is said
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 17/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+┌──────────────────────────────────────────────────────────────────────────────┐
+│Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001                      │
+│WARNING: Destructive action                                                   │
+│delete (destructive)                                                          │
+│Command: jc users delete                                                      │
+│▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                 │
+│operation: null -> "delete"                                                   │
+│Type user01 then enter | esc: cancel                                          │
+│Typed (6 characters): [user0X]                                                │
+│Input does not match. Edit it, then press enter.                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+────────────────────────────────────────────────────────────────────────────────
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## 80x24 focus=- profile=ascii-glyphs
+frame: lines 15/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001
+WARNING: Destructive action
+delete (destructive)
+Command: jc users delete
+> 1: 5f1b2c3d4e5f6a7b8c000001
+operation: null -> "delete"
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user0X]
+Input does not match. Edit it, then press enter.
+--------------------------------------------------------------------------------
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 17/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001                                          │
+│WARNING: Destructive action                                                                       │
+│delete (destructive)                                                                              │
+│Command: jc users delete                                                                          │
+│▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                                     │
+│operation: null -> "delete"                                                                       │
+│Type user01 then enter | esc: cancel                                                              │
+│Typed (6 characters): [user0X]                                                                    │
+│Input does not match. Edit it, then press enter.                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## 100x30 focus=- profile=ascii-glyphs
+frame: lines 15/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001
+WARNING: Destructive action
+delete (destructive)
+Command: jc users delete
+> 1: 5f1b2c3d4e5f6a7b8c000001
+operation: null -> "delete"
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user0X]
+Input does not match. Edit it, then press enter.
+----------------------------------------------------------------------------------------------------
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 17/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001                                                                                                                                              │
+│WARNING: Destructive action                                                                                                                                                                           │
+│delete (destructive)                                                                                                                                                                                  │
+│Command: jc users delete                                                                                                                                                                              │
+│▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                                                                                                                                         │
+│operation: null -> "delete"                                                                                                                                                                           │
+│Type user01 then enter | esc: cancel                                                                                                                                                                  │
+│Typed (6 characters): [user0X]                                                                                                                                                                        │
+│Input does not match. Edit it, then press enter.                                                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## 200x50 focus=- profile=ascii-glyphs
+frame: lines 15/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Delete "user01" (user)
+Org: org-1 | Count: 1 | Target: 5f1b2c3d4e5f6a7b8c000001
+WARNING: Destructive action
+delete (destructive)
+Command: jc users delete
+> 1: 5f1b2c3d4e5f6a7b8c000001
+operation: null -> "delete"
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user0X]
+Input does not match. Edit it, then press enter.
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+enter:check name  esc:cancel  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f87171 #f9fafb
+    bg: -
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180 #b91c1c
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers/5f1b2c3d4e5f6a7b8c000001

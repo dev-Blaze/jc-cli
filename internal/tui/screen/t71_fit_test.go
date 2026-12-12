@@ -74,13 +74,8 @@ func t71Use(t *testing.T, l t71Look) {
 func t71Session(e *uxEnv, role string) *session.Session {
 	return session.New(session.Options{
 		Profile: "ops", OrgID: "org-1", Role: role, Fetcher: e.Net.Fetcher(),
-		Hosts: api.ResolvedHosts{Region: "us"},
-		Lookup: func(p string) (string, bool) {
-			if strings.HasSuffix(p, " create") || strings.HasSuffix(p, " update") {
-				return "mutating", true
-			}
-			return "destructive", true
-		},
+		Hosts:  api.ResolvedHosts{Region: "us"},
+		Lookup: t71Class,
 	})
 }
 

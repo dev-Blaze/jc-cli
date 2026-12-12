@@ -3,7 +3,7 @@
 # golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
 
 ## 80x24 focus=- profile=mono
-frame: lines 15/24 | widest 80/80 | footer-lines 1 | flags: -
+frame: lines 16/24 | widest 80/80 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › user01
 user01 (user)
@@ -16,14 +16,15 @@ Delete "user01" (user)
 │Command: jc users delete                                                      │
 │▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                 │
 │operation: null -> "delete"                                                   │
-│Type user01 then enter (6 characters) | esc: cancel                           │
+│Type user01 then enter | esc: cancel                                          │
+│Typed (6 characters): [user01]                                                │
 └──────────────────────────────────────────────────────────────────────────────┘
 ────────────────────────────────────────────────────────────────────────────────
 enter:check name  esc:cancel  F1:help
 --- end ---
 
 ## 80x24 focus=- profile=ascii-glyphs
-frame: lines 13/24 | widest 80/80 | footer-lines 1 | flags: -
+frame: lines 14/24 | widest 80/80 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home > user01
 user01 (user)
@@ -35,13 +36,14 @@ delete (destructive)
 Command: jc users delete
 > 1: 5f1b2c3d4e5f6a7b8c000001
 operation: null -> "delete"
-Type user01 then enter (6 characters) | esc: cancel
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user01]
 --------------------------------------------------------------------------------
 enter:check name  esc:cancel  F1:help
 --- end ---
 
 ## 100x30 focus=- profile=mono
-frame: lines 15/30 | widest 100/100 | footer-lines 1 | flags: -
+frame: lines 16/30 | widest 100/100 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › user01
 user01 (user)
@@ -54,14 +56,15 @@ Delete "user01" (user)
 │Command: jc users delete                                                                          │
 │▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                                     │
 │operation: null -> "delete"                                                                       │
-│Type user01 then enter (6 characters) | esc: cancel                                               │
+│Type user01 then enter | esc: cancel                                                              │
+│Typed (6 characters): [user01]                                                                    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 enter:check name  esc:cancel  F1:help
 --- end ---
 
 ## 100x30 focus=- profile=ascii-glyphs
-frame: lines 13/30 | widest 100/100 | footer-lines 1 | flags: -
+frame: lines 14/30 | widest 100/100 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home > user01
 user01 (user)
@@ -73,13 +76,14 @@ delete (destructive)
 Command: jc users delete
 > 1: 5f1b2c3d4e5f6a7b8c000001
 operation: null -> "delete"
-Type user01 then enter (6 characters) | esc: cancel
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user01]
 ----------------------------------------------------------------------------------------------------
 enter:check name  esc:cancel  F1:help
 --- end ---
 
 ## 200x50 focus=- profile=mono
-frame: lines 15/50 | widest 200/200 | footer-lines 1 | flags: -
+frame: lines 16/50 | widest 200/200 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › user01
 user01 (user)
@@ -92,14 +96,15 @@ Delete "user01" (user)
 │Command: jc users delete                                                                                                                                                                              │
 │▌ 1: 5f1b2c3d4e5f6a7b8c000001                                                                                                                                                                         │
 │operation: null -> "delete"                                                                                                                                                                           │
-│Type user01 then enter (6 characters) | esc: cancel                                                                                                                                                   │
+│Type user01 then enter | esc: cancel                                                                                                                                                                  │
+│Typed (6 characters): [user01]                                                                                                                                                                        │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 enter:check name  esc:cancel  F1:help
 --- end ---
 
 ## 200x50 focus=- profile=ascii-glyphs
-frame: lines 13/50 | widest 200/200 | footer-lines 1 | flags: -
+frame: lines 14/50 | widest 200/200 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home > user01
 user01 (user)
@@ -111,7 +116,8 @@ delete (destructive)
 Command: jc users delete
 > 1: 5f1b2c3d4e5f6a7b8c000001
 operation: null -> "delete"
-Type user01 then enter (6 characters) | esc: cancel
+Type user01 then enter | esc: cancel
+Typed (6 characters): [user01]
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 enter:check name  esc:cancel  F1:help
 --- end ---
