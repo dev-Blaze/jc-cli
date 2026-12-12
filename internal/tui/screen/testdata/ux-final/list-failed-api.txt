@@ -1,0 +1,251 @@
+# state: list-failed-api
+# witnesses: 403 from the API: an error panel with the cause and a retry key, not an empty list
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 23/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users
+
+
+
+
+
+
+                          Permission denied (HTTP 403)
+      Your admin role cannot access this. Ask an administrator for access.
+
+JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                               n new · r refresh
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  F1:help
+--- end ---
+
+## 80x24 focus=- profile=ascii-glyphs
+frame: lines 23/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users
+
+
+
+
+
+
+                          Permission denied (HTTP 403)
+      Your admin role cannot access this. Ask an administrator for access.
+
+JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                               n new | r refresh
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 29/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users
+
+
+
+
+
+
+
+
+
+                                    Permission denied (HTTP 403)
+                Your admin role cannot access this. Ask an administrator for access.
+
+          JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                                         n new · r refresh
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  Y:copy CLI  F1:help
+--- end ---
+
+## 100x30 focus=- profile=ascii-glyphs
+frame: lines 29/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users
+
+
+
+
+
+
+
+
+
+                                    Permission denied (HTTP 403)
+                Your admin role cannot access this. Ask an administrator for access.
+
+          JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                                         n new | r refresh
+
+
+
+
+
+
+
+
+
+
+----------------------------------------------------------------------------------------------------
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  Y:copy CLI  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 49/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                      Permission denied (HTTP 403)
+                                                                  Your admin role cannot access this. Ask an administrator for access.
+
+                                                            JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                                                                                           n new · r refresh
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  Y:copy CLI  r:refresh  F1:help
+--- end ---
+
+## 200x50 focus=- profile=ascii-glyphs
+frame: lines 49/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                      Permission denied (HTTP 403)
+                                                                  Your admin role cannot access this. Ask an administrator for access.
+
+                                                            JumpCloud API error (HTTP 403) /systemusers: {"message":"forbidden by fixture"}
+
+                                                                                           n new | r refresh
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+/:filter  n:new  s:sort  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  Y:copy CLI  r:refresh  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f87171 #f9fafb
+    bg: -
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180 #b91c1c
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers

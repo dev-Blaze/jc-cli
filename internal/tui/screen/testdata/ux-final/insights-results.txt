@@ -1,0 +1,91 @@
+# state: insights-results
+# witnesses: Directory Insights results with the shell around them
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 19/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Directory Insights
+Service: all  From: XXXX-XX-XXTXX:XX:XXZ
+12 events, all that match  updated just now
+  timestamp             event_type    initiated_by    client_ip    success
+────────────────────────────────────────────────────────────────────────────
+▌ XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+────────────────────────────────────────────────────────────────────────────────
+enter:open  f:follow  r:re-run  esc:back  ::palette  ctrl+o:back  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 19/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Directory Insights
+Service: all  From: XXXX-XX-XXTXX:XX:XXZ
+12 events, all that match  updated just now
+  timestamp             event_type    initiated_by    client_ip    success   1/12
+─────────────────────────────────────────────────────────────────────────────────
+▌ XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  f:follow  r:re-run  esc:back  ::palette  ctrl+o:back  H:home  f2:dashboard  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 19/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Directory Insights
+Service: all  From: XXXX-XX-XXTXX:XX:XXZ
+12 events, all that match  updated just now
+  timestamp             event_type    initiated_by    client_ip    success   1/12
+─────────────────────────────────────────────────────────────────────────────────
+▌ XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+  XXXX-XX-XXTXX:XX:XXZ  sso_auth      alice                        true
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  f:follow  r:re-run  esc:back  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f9fafb
+    bg: #4c1d95
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180
+    bg: #ddd6fe
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net POST /insights/directory/v1/events

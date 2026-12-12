@@ -1104,7 +1104,13 @@ func (l *ListScreen) View() string {
 		h := max(1, l.height-len(out)-1-map[bool]int{true: 2, false: 0}[l.exporting])
 		out = append(out, l.body(h))
 	}
-	out = append(out, l.statusLine())
+	// An empty status row is "" in every look: styled, it would be an escape-only
+	// line that the shell's trailing trim keeps in colour and drops in mono.
+	status := l.statusLine()
+	if ansi.Strip(status) == "" {
+		status = ""
+	}
+	out = append(out, status)
 	if l.exporting {
 		scope, partial := l.exportScope()
 		head := style.Help.Render(fit("Export: "+scope, l.width))

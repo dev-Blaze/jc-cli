@@ -1,0 +1,136 @@
+# state: event-detail
+# witnesses: One event: bounded, scrollable, copy and explain keys
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › sso_auth
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+event_type    sso_auth
+id            evt1
+initiated_by  {
+  "type": "user",
+  "username": "user03"
+}
+service       sso
+success       true
+timestamp     XXXX-XX-XXTXX:XX:XXZ
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+x:explain  y:copy JSON  ::palette  ctrl+o:back  H:home  f2:dashboard  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › sso_auth
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+event_type    sso_auth
+id            evt1
+initiated_by  {
+  "type": "user",
+  "username": "user03"
+}
+service       sso
+success       true
+timestamp     XXXX-XX-XXTXX:XX:XXZ
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+x:explain  y:copy JSON  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  ctrl+e:export  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › sso_auth
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+event_type    sso_auth
+id            evt1
+initiated_by  {
+  "type": "user",
+  "username": "user03"
+}
+service       sso
+success       true
+timestamp     XXXX-XX-XXTXX:XX:XXZ
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+x:explain  y:copy JSON  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  ctrl+e:export  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f9fafb
+    bg: -
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+net GET /api/organizations

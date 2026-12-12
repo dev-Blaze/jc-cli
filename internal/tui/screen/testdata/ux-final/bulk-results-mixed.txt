@@ -1,0 +1,113 @@
+# state: bulk-results-mixed
+# witnesses: Two deleted, one refused: per-row outcomes, failed row stays marked, nothing re-runs
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 10/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  1 marked · 60 · updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itse…
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /…
+────────────────────────────────────────────────────────────────────────────────
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## 80x24 focus=- profile=ascii-glyphs
+frame: lines 10/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users  1 marked | 60 | updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itse~
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /~
+--------------------------------------------------------------------------------
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 10/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  1 marked · 60 · updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itself.
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /systemusers/5f1b2c3d…
+────────────────────────────────────────────────────────────────────────────────────────────────────
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## 100x30 focus=- profile=ascii-glyphs
+frame: lines 10/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users  1 marked | 60 | updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itself.
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /systemusers/5f1b2c3d~
+----------------------------------------------------------------------------------------------------
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 10/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  1 marked · 60 · updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itself.
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /systemusers/5f1b2c3d4e5f6a7b8c000003: {"message":"forbidden by fixture"}
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## 200x50 focus=- profile=ascii-glyphs
+frame: lines 10/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > Users
+Users  1 marked | 60 | updated just now
+Delete: 2 ok, 1 not ok of 3 (partly applied)
+2 of 3 deleted
+Not-ok rows stay marked. A plans a retry as a new plan; nothing re-runs by itself.
+#1  user01 (5f1b2c3d4e5f6a7b8c000001)  done
+#2  user02 (5f1b2c3d4e5f6a7b8c000002)  done
+#3  user03 (5f1b2c3d4e5f6a7b8c000003)  FAILED: JumpCloud API error (HTTP 403) /systemusers/5f1b2c3d4e5f6a7b8c000003: {"message":"forbidden by fixture"}
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+esc:close  y:copy failed IDs  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af
+    bg: -
+    attrs: bold
+  light:
+    fg: #0e7490 #4b5563 #6b7180
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+flash "Delete: 2 ok, 1 not ok of 3"
+net DELETE /api/systemusers/5f1b2c3d4e5f6a7b8c000001
+net DELETE /api/systemusers/5f1b2c3d4e5f6a7b8c000002
+net DELETE /api/systemusers/5f1b2c3d4e5f6a7b8c000003
+net GET /api/organizations
+net GET /api/systemusers

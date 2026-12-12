@@ -1,0 +1,96 @@
+# state: home-filter
+# witnesses: Home filter typed: single column, literal j/k/q
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 21/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+/ > po
+Device Management
+  Apple MDM Custom Policies
+> Policies
+  Policy Groups
+  Policy Templates                                                            ro
+  Windows MDM Custom Policies
+  Windows MDM Policies (CSP)
+  Windows Registry Policy
+
+Security
+  Auth Policies
+  Password Policies
+
+Insights
+  Reports                                                                     ▸
+Policies: Device policies and their results.
+────────────────────────────────────────────────────────────────────────────────
+enter:open  esc:clear filter  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 21/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+/ > po
+Device Management
+  Apple MDM Custom Policies
+> Policies
+  Policy Groups
+  Policy Templates                                                                                ro
+  Windows MDM Custom Policies
+  Windows MDM Policies (CSP)
+  Windows Registry Policy
+
+Security
+  Auth Policies
+  Password Policies
+
+Insights
+  Reports                                                                                         ▸
+Policies: Device policies and their results.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  esc:clear filter  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 21/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+/ > po
+Device Management
+  Apple MDM Custom Policies
+> Policies
+  Policy Groups
+  Policy Templates                                                                                                                                                                                    ro
+  Windows MDM Custom Policies
+  Windows MDM Policies (CSP)
+  Windows Registry Policy
+
+Security
+  Auth Policies
+  Password Policies
+
+Insights
+  Reports                                                                                                                                                                                             ▸
+Policies: Device policies and their results.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  esc:clear filter  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #a78bfa #c3b5fd #f9fafb
+    bg: #4c1d95
+    attrs: bold reverse
+  light:
+    fg: #0e7490 #111827 #4b5563 #5b20b6 #6b7180 #6d28d9
+    bg: #ddd6fe
+    attrs: bold reverse
+  differ: true
+
+## side-effects (recorded fakes)
+net GET /api/organizations
+timer not run: cursor.(*Model).BlinkCmd.func1

@@ -9,6 +9,7 @@ import (
 	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/component"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -401,7 +402,11 @@ func (a *App) View() string {
 	if footer != "" {
 		parts = append(parts, footer)
 	}
-	return strings.Join(parts, "\n")
+	out := strings.Join(parts, "\n")
+	if style.ASCII() {
+		out = style.FoldASCII(out) // one cell for one cell: the fit above still holds
+	}
+	return out
 }
 
 func (a *App) headerView() string {

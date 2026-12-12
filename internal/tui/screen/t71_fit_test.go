@@ -50,18 +50,23 @@ var (
 	t71Looks = []t71Look{t71Mono, t71ASCII, t71Dark, t71Light}
 )
 
-// t71Use applies a look for the rest of the test. Call it after newUXEnv.
-func t71Use(t *testing.T, l t71Look) {
-	t.Helper()
+// t71Apply applies a look and returns the function that puts the previous one back.
+func t71Apply(l t71Look) (restore func()) {
 	prof, dark := lipgloss.ColorProfile(), lipgloss.HasDarkBackground()
 	lipgloss.SetColorProfile(l.Color)
 	lipgloss.SetHasDarkBackground(l.Dark)
 	style.SetASCII(l.ASCII)
-	t.Cleanup(func() {
+	return func() {
 		style.SetASCII(false)
 		lipgloss.SetColorProfile(prof)
 		lipgloss.SetHasDarkBackground(dark)
-	})
+	}
+}
+
+// t71Use applies a look for the rest of the test. Call it after newUXEnv.
+func t71Use(t *testing.T, l t71Look) {
+	t.Helper()
+	t.Cleanup(t71Apply(l))
 }
 
 // t71Session is a session like the one `jc tui` builds, with a fetcher on the
@@ -81,8 +86,15 @@ func t71Session(e *uxEnv, role string) *session.Session {
 
 // t71Org registers the organization the header's lookup reads.
 func t71Org(e *uxEnv, name string) {
-	e.Net.On("GET", "/api/organizations", uxJSON(fmt.Sprintf(`{"totalCount":1,"results":[{"id":"org-1","displayName":%q}]}`, name)))
+	e.Net.On("GET", "/api/organizations", uxJSON(fmt.Sprintf(`{"totalCount":1,"results":[{"_id":"org-1","displayName":%q}]}`, name)))
 }
+
+// Per-check overrides, set by t71CheckState only: the profile the header must
+// name, and whether the footer may be empty (a modal that owns its own keys).
+var (
+	t71ExpectProfile = "ops"
+	t71EmptyFooterOK = false
+)
 
 var t71RuleRe = regexp.MustCompile(`^[─-]+$`)
 
@@ -151,12 +163,21 @@ func t71Check(t *testing.T, what string, r *uxbRig, w, h int, want ...string) {
 			t.Errorf("%s: line %d is %d cells wide in a %d-column terminal: %q", what, i+1, cw, w, ansi.Strip(l))
 		}
 	}
+	// ASCII glyphs: no chrome glyph survives; only fixture data (CJK, emoji) may be non-ASCII.
+	if style.ASCII() {
+		for _, r := range ansi.Strip(view) {
+			if r > 0x7f && !strings.ContainsRune("李小龍🥋", r) {
+				t.Errorf("%s: non-ASCII glyph %q (U+%04X) in an ASCII-glyph frame", what, r, r)
+				break
+			}
+		}
+	}
 	f := t71Split(view)
 	// VISIBILITY.
-	if !strings.HasPrefix(f.Header, "jc") || !strings.Contains(f.Header, "ops") {
+	if !strings.HasPrefix(f.Header, "jc") || !strings.Contains(f.Header, t71ExpectProfile) {
 		t.Errorf("%s: header does not name the session profile: %q", what, f.Header)
 	}
-	if f.Rule < 0 || len(f.Foot) != 1 || strings.TrimSpace(f.Foot[0]) == "" {
+	if f.Rule < 0 || len(f.Foot) != 1 || (strings.TrimSpace(f.Foot[0]) == "" && !t71EmptyFooterOK) {
 		t.Errorf("%s: footer is not exactly one text row under its rule (rule %d, rows %q)", what, f.Rule, f.Foot)
 	}
 	blank := true
@@ -197,6 +218,9 @@ func t71Title(s tui.Screen) string {
 	title := strings.TrimSpace(ansi.Strip(s.Title()))
 	if i := strings.IndexAny(title, "(\n"); i > 0 {
 		title = strings.TrimSpace(title[:i])
+	}
+	if style.ASCII() {
+		title = style.FoldASCII(title)
 	}
 	return ansi.Truncate(title, 10, "")
 }

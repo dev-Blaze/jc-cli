@@ -1,0 +1,219 @@
+# state: form-validation
+# witnesses: Submit with nothing typed: every problem listed inline at once, first error focused
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+▸ Username *                      (required)                 ! is required
+  Email *                         (required)                 ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  … 8 more below
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers,
+  System username (unique)
+────────────────────────────────────────────────────────────────────────────────
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## 80x24 focus=- profile=ascii-glyphs
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+> Username *                      (required)                 ! is required
+  Email *                         (required)                 ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  ~ 8 more below
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers,
+  System username (unique)
+--------------------------------------------------------------------------------
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+▸ Username *                      (required)                       ! is required
+  Email *                         (required)                       ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  Description                     (optional)
+  Company                         (optional)
+  Location                        (optional)
+  Cost center                     (optional)
+  Employee type                   (optional)
+  Employee identifier             (optional)
+  … 2 more below
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers, attributes
+  System username (unique)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## 100x30 focus=- profile=ascii-glyphs
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+> Username *                      (required)                       ! is required
+  Email *                         (required)                       ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  Description                     (optional)
+  Company                         (optional)
+  Location                        (optional)
+  Cost center                     (optional)
+  Employee type                   (optional)
+  Employee identifier             (optional)
+  ~ 2 more below
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers, attributes
+  System username (unique)
+----------------------------------------------------------------------------------------------------
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 31/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+▸ Username *                      (required)                       ! is required
+  Email *                         (required)                       ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  Description                     (optional)
+  Company                         (optional)
+  Location                        (optional)
+  Cost center                     (optional)
+  Employee type                   (optional)
+  Employee identifier             (optional)
+  Password                        (optional)
+  Confirm password                (optional)
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers, attributes
+  System username (unique)
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## 200x50 focus=- profile=ascii-glyphs
+frame: lines 31/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home > New user
+New user
+2 problems to fix before saving
+  ! Username is required
+  ! Email is required
+Required
+> Username *                      (required)                       ! is required
+  Email *                         (required)                       ! is required
+Optional
+  First name                      (optional)
+  Last name                       (optional)
+  Display name                    (optional)
+  Department                      (optional)
+  Job title                       (optional)
+  Activated                       [ ] no
+  Suspended                       [ ] no
+  Account locked                  [ ] no
+  TOTP enabled                    [ ] no
+  Enable user portal multifactor  [ ] no
+  Description                     (optional)
+  Company                         (optional)
+  Location                        (optional)
+  Cost center                     (optional)
+  Employee type                   (optional)
+  Employee identifier             (optional)
+  Password                        (optional)
+  Confirm password                (optional)
+4 fields not editable here (use jc users create): mfa, addresses, phoneNumbers, attributes
+  System username (unique)
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ctrl+s:save  tab:next  shift+tab:prev  enter:next  esc:cancel  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f87171 #f9fafb ansi256:240
+    bg: -
+    attrs: bold reverse
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180 #b91c1c ansi256:240
+    bg: -
+    attrs: bold reverse
+  differ: true
+
+## side-effects (recorded fakes)
+dropped cursor.initialBlinkMsg
+dropped spinner.TickMsg
+net GET /api/organizations
