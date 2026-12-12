@@ -11,7 +11,8 @@ import (
 // tabs and focus ▸ › / >; arrows ← → ↑ ↓ / <- -> ^ v;
 // chart █ ░ and spark ▁▂▃▄▅▆▇█ / # . and .:-=+*#@;
 // spinner braille / -\|/; ellipsis … / ...; selected ▌ / >;
-// borders ─│╭╮╰╯═║ / none; bullets • ◉ ✓ ✗ / * o + x.
+// borders ─│╭╮╰╯═║ / none; bullets • ◉ ✓ ✗ / * o + x;
+// separator · / |; dash — / -; change arrow → / ->.
 // Screen migrations must use these equivalents rather than literal glyphs.
 type GlyphSet struct {
 	Focus, Selected, Filled, Empty, Metric, LeftRight string
@@ -22,6 +23,9 @@ type GlyphSet struct {
 	Ellipsis string
 	// Sep separates inline items of one line (a hint row, a status line).
 	Sep string
+	// Dash joins a label to its explanation ("name - detail"); Arrow shows a
+	// change from one value to another. Both are decoration only, never data.
+	Dash, Arrow string
 }
 
 var plain atomic.Bool
@@ -37,7 +41,7 @@ func Plain() bool     { return plain.Load() }
 // Glyphs returns the set for this terminal. Plain mode always uses ASCII.
 func Glyphs() GlyphSet {
 	if Plain() || ascii.Load() || os.Getenv("TERM") == "linux" || os.Getenv("JC_TUI_ASCII") == "1" {
-		return GlyphSet{">", ">", "#", ".", "o", "left/right", ".:-=+*#@", spinner.Line, "...", "|"}
+		return GlyphSet{">", ">", "#", ".", "o", "left/right", ".:-=+*#@", spinner.Line, "...", "|", "-", "->"}
 	}
-	return GlyphSet{"▸", "▌", "█", "░", "◉", "←→", "▁▂▃▄▅▆▇█", spinner.Dot, "…", "·"}
+	return GlyphSet{"▸", "▌", "█", "░", "◉", "←→", "▁▂▃▄▅▆▇█", spinner.Dot, "…", "·", "—", "→"}
 }
