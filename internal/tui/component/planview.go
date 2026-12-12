@@ -16,6 +16,10 @@ type PlanView struct {
 	Details               session.Details
 	Width, Height, Offset int
 	Decision              string
+	// Decisions replaces Decision when set: each entry is sanitized (spaces kept,
+	// so typed text shows its boundaries) and wrapped by cells, never clipped.
+	// When they do not all fit, the trailing entries are dropped, not the details' target.
+	Decisions []string
 }
 
 func (v PlanView) View() string {
@@ -58,7 +62,16 @@ func (v PlanView) View() string {
 			lines = append(lines, field(l))
 		}
 	}
-	budget := height - len(pinned) - 1
+	var decision []string
+	if len(v.Decisions) > 0 {
+		for _, l := range v.Decisions {
+			decision = append(decision, strings.Split(ansi.Hardwrap(SanitizeTerminalText(l), max(width, 1), true), "\n")...)
+		}
+		decision = decision[:min(len(decision), max(height-len(pinned), 1))]
+	} else {
+		decision = []string{clip(field(v.Decision))}
+	}
+	budget := height - len(pinned) - len(decision)
 	if budget < 0 {
 		budget = 0
 	}
@@ -76,8 +89,10 @@ func (v PlanView) View() string {
 	for _, line := range lines[offset:min(len(lines), offset+budget)] {
 		out = append(out, clip(line))
 	}
-	if len(out) < height {
-		out = append(out, clip(field(v.Decision)))
+	for _, l := range decision {
+		if len(out) < height {
+			out = append(out, l)
+		}
 	}
 	content := strings.Join(out, "\n")
 	if border {

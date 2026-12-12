@@ -163,7 +163,7 @@ func TestT26DetailDeletePromptSurvivesFlash(t *testing.T) {
 	}
 	// Typing a name with q and ? must not quit or open help.
 	d.Type("q?")
-	if d.Quit() || !strings.Contains(d.View(), "Type user01 then enter (2 characters)") {
+	if d.Quit() || !strings.Contains(d.View(), "Typed (2 characters): [q?]") {
 		t.Fatalf("typed name was intercepted:\n%s", d.View())
 	}
 	d.Key("esc")
