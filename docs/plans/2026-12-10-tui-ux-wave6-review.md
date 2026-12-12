@@ -123,4 +123,12 @@ The probes drove `runTUILoop` with the **real** `api.NewV1Client`/`NewV2Client`.
 
 ## Integration decision
 
-Hold the Wave 6 tag for N1–N3. The reviewer passed the original probes, but a writable session with mismatched organization identity violates the tenant-isolation requirement.
+The Wave 6 tag was held for N1–N3. A writable session with mismatched organization identity violates the tenant-isolation requirement.
+
+## R6 recheck at e0ce2cd — PASS for N1–N3
+
+The independent reviewer exercised 16 chained sessions using the real Bubble Tea program and loopback HTTP under the race detector. Organization probes and user requests used the same credentials. Startup, switching and failed-switch restoration all denied writes on ambiguous or mismatched organizations. A matched single organization remained writable unless the role forbade writes. Six stale commands and a fetcher from A made zero requests after switching, including on return to A. The saved profile and configuration were unchanged.
+
+The reviewer also found a partial response with one row and `totalCount: 57` could enable writes. Follow-up `cb53a99` rejects invalid or inconsistent counts. The partial-page and null-count tests failed before the fix; the complete-page control and full `internal/cmd` race suite passed afterwards, as did build and lint.
+
+Organization verification is a session-start snapshot. Multi-organization credentials remain read-only. The recheck did not exercise live tenants, physical terminals, keychain authentication or OAuth service accounts.
