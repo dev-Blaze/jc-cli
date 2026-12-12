@@ -328,7 +328,70 @@ func recipeHiddenFlag(flag string) bool {
 	return false
 }
 
+// recipeValueFlag names flags whose next argument is a plain value, so a dash-led
+// value ("--sort -lastContact") is not mistaken for a short-flag cluster.
+func recipeValueFlag(flag string) bool {
+	switch strings.ToLower(strings.TrimLeft(flag, "-")) {
+	case "sort", "fields", "exclude", "filter", "query", "limit", "skip", "order":
+		return true
+	}
+	return false
+}
+
+// hideURLSecrets blanks what a URL can carry besides its path: user:pass@,
+// every query value and the fragment. "[?" is a JMESPath filter, not a query.
+func hideURLSecrets(s string) string {
+	if i := strings.Index(s, "://"); i >= 0 {
+		rest := s[i+3:]
+		end := strings.IndexAny(rest, "/?#")
+		if end < 0 {
+			end = len(rest)
+		}
+		if at := strings.LastIndex(rest[:end], "@"); at >= 0 {
+			s = s[:i+3] + "[redacted]" + rest[at:]
+		}
+	}
+	q := strings.IndexAny(s, "?#")
+	for q > 0 && s[q] == '?' && s[q-1] == '[' {
+		n := strings.IndexAny(s[q+1:], "?#")
+		if n < 0 {
+			return s
+		}
+		q += 1 + n
+	}
+	if q < 0 {
+		return s
+	}
+	head, tail := s[:q], s[q:]
+	if tail[0] == '?' {
+		query, frag, hasFrag := strings.Cut(tail[1:], "#")
+		parts := strings.Split(query, "&")
+		for i, p := range parts {
+			if k, _, ok := strings.Cut(p, "="); ok {
+				parts[i] = k + "=[redacted]"
+			} else if p != "" {
+				parts[i] = "[redacted]"
+			}
+		}
+		tail = "?" + strings.Join(parts, "&")
+		if hasFrag && frag != "" {
+			tail += "#[redacted]"
+		}
+	} else if len(tail) > 1 {
+		tail = "#[redacted]"
+	}
+	return head + tail
+}
+
 func redactedCommand(toks []string) string {
+	out := redactedTokens(toks)
+	for i := range out {
+		out[i] = hideURLSecrets(out[i])
+	}
+	return strings.Join(out, " ")
+}
+
+func redactedTokens(toks []string) []string {
 	type slot struct{ key, prefix string }
 	fields := map[string]any{}
 	out := make([]string, len(toks))
@@ -336,17 +399,20 @@ func redactedCommand(toks []string) string {
 	flag := ""
 	for i, tok := range toks {
 		tok = capSentinelRe.ReplaceAllString(tok, "{$1}")
+		// A value for a known value-taking flag, or a number like "-1", is not a flag cluster.
+		isVal := flag != "" && tok != "" && !strings.HasPrefix(tok, "--") && (recipeValueFlag(flag) || strings.Trim(tok[1:], "0123456789") == "")
 		switch {
 		case flag != "" && recipeHiddenFlag(flag): // even a value that starts with "-"
 			out[i], flag = "[redacted]", ""
-		case flag == "" && strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 2:
+		case !isVal && strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 2:
 			// -dVALUE or a cluster like -vd VALUE: the attached tail and the next
 			// argument may be a body; show only its first letter and hide the next argument too.
-			// shortcut: skipped right after a bare flag (so "--sort -lastContact" stays
-			// readable), which lets "-t -dVALUE" print; replace the denylist with a
-			// per-command flag allowlist from the cobra manifest when this matters.
+			// Also after a bare boolean flag ("-t -dVALUE"). shortcut: only the flags in
+			// recipeValueFlag keep a dash-led value readable ("--sort -lastContact"); any
+			// other value-taking flag with such a value is hidden. Replace with a
+			// per-command flag table from the cobra manifest when this matters.
 			out[i], flag = tok[:2]+"[redacted]", "-d"
-		case strings.HasPrefix(tok, "-") && len(tok) > 1:
+		case !isVal && strings.HasPrefix(tok, "-") && len(tok) > 1:
 			name, val, hasEq := strings.Cut(tok, "=")
 			if hasEq && recipeHiddenFlag(name) {
 				out[i], flag = name+"=[redacted]", ""
@@ -387,5 +453,5 @@ func redactedCommand(toks []string) string {
 		}
 		out[i] = sl.prefix + fmt.Sprint(v)
 	}
-	return strings.Join(out, " ")
+	return out
 }
