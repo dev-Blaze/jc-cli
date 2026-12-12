@@ -341,9 +341,9 @@ func (s *WindowsMDMCSPListScreen) View() string {
 	}
 	head := fmt.Sprintf("%d of %d settings (%s)", len(s.visible()), len(s.all), safe(s.snapshot))
 	if n := len(s.draft.settings); n > 0 {
-		head += fmt.Sprintf(" · draft: %d", n)
+		head += fmt.Sprintf(" %s draft: %d", style.Glyphs().Sep, n)
 	}
-	out := []string{style.Subtitle.Render(ansi.Truncate(head, w, "…"))}
+	out := []string{style.Subtitle.Render(ansi.Truncate(head, w, ellipsis()))}
 	foot := ""
 	if x, ok := s.list.Selected(); ok {
 		foot = style.DimRow.Render(tailCut(safe(x.URI), w))
@@ -373,8 +373,9 @@ func (s *WindowsMDMCSPListScreen) visible() []windows_mdm.Setting {
 
 // tailCut keeps the end of a long path, where the setting's own name is.
 func tailCut(s string, w int) string {
-	if w <= 1 || lipgloss.Width(s) <= w {
+	e := ellipsis()
+	if w <= lipgloss.Width(e) || lipgloss.Width(s) <= w {
 		return ansi.Truncate(s, max(w, 0), "")
 	}
-	return ansi.TruncateLeft(s, lipgloss.Width(s)-(w-1), "…")
+	return ansi.TruncateLeft(s, lipgloss.Width(s)-(w-lipgloss.Width(e)), e)
 }

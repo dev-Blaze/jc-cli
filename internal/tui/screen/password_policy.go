@@ -542,7 +542,7 @@ func (s *PasswordPolicyScreen) changedFields() []string {
 	var out []string
 	for _, f := range s.rows {
 		if fmt.Sprintf("%v", s.policy[f.Key]) != fmt.Sprintf("%v", s.original[f.Key]) {
-			out = append(out, fmt.Sprintf("%s: %s → %s", safe(f.Label), safe(fmt.Sprint(s.original[f.Key])), safe(fmt.Sprint(s.policy[f.Key]))))
+			out = append(out, fmt.Sprintf("%s: %s %s %s", safe(f.Label), safe(fmt.Sprint(s.original[f.Key])), style.Glyphs().Arrow, safe(fmt.Sprint(s.policy[f.Key]))))
 		}
 	}
 	return out
@@ -773,7 +773,7 @@ func (s *PasswordPolicyScreen) View() string {
 
 	header := "Organization password policy"
 	if s.orgName != "" {
-		header += " — " + safe(s.orgName)
+		header += " " + style.Glyphs().Dash + " " + safe(s.orgName)
 	}
 	head := []string{style.Subtitle.Render(cellTrunc(header, w))}
 	if !writable(s.session) {
@@ -866,7 +866,7 @@ func (s *PasswordPolicyScreen) groupPolicyLines(w int) []string {
 		return out
 	case len(s.groupPolicies) == 0:
 		out = append(out, "  "+style.Subtitle.Render(cellTrunc(
-			"none — every user falls under the organization default above", max(w-2, 1))))
+			"none "+style.Glyphs().Dash+" every user falls under the organization default above", max(w-2, 1))))
 		return out
 	}
 
@@ -883,7 +883,7 @@ func (s *PasswordPolicyScreen) groupPolicyLines(w int) []string {
 			marker, padTo(cellTrunc(name, 32), 32), p.Precedence, pluralGroups(p.GroupCount)), w))
 	}
 	out = append(out, "  "+style.Subtitle.Render(cellTrunc(
-		"* organization default · lowest precedence wins", max(w-2, 1))))
+		"* organization default "+style.Glyphs().Sep+" lowest precedence wins", max(w-2, 1))))
 	return out
 }
 

@@ -593,7 +593,7 @@ func (s *WindowsMDMRegistryFormScreen) View() string {
 		if s.mode == formModeEdit {
 			verb = "Updating"
 		}
-		return strings.Join(append([]string{title}, wrapLines(fmt.Sprintf("%s %s JumpCloud policy %q…", s.spinner.View(), verb, safe(s.policyName)), w, 0, 3)...), "\n")
+		return strings.Join(append([]string{title}, wrapLines(fmt.Sprintf("%s %s JumpCloud policy %q%s", s.spinner.View(), verb, safe(s.policyName), style.Glyphs().Ellipsis), w, 0, 3)...), "\n")
 	case mdmFormStageSuccess:
 		verb := "Policy created."
 		if s.mode == formModeEdit {

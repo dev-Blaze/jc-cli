@@ -39,7 +39,7 @@ func (s *AppleMDMPayloadsShowScreen) SetSession(v *session.Session) { s.session 
 
 func (s *AppleMDMPayloadsShowScreen) Title() string {
 	if s.payload.Title != "" {
-		return safe(s.payload.Title) + " — " + safe(s.payload.Type)
+		return safe(s.payload.Title) + " " + style.Glyphs().Dash + " " + safe(s.payload.Type)
 	}
 	return safe(s.payload.Type)
 }
@@ -162,7 +162,7 @@ func writeKeyBlock(b *[]string, k apple_mdm.Key, w int) {
 	}
 	detail := "default " + safe(def)
 	if c := formatConstraintsTUI(k); c != t51Dash() {
-		detail += " · " + safe(c)
+		detail += " " + style.Glyphs().Sep + " " + safe(c)
 	}
 	for _, l := range wrapCells(detail, max(w-4, 8)) {
 		*b = append(*b, "    "+l)
@@ -248,7 +248,7 @@ func formatConstraintsTUI(k apple_mdm.Key) string {
 	if len(parts) == 0 {
 		return t51Dash()
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " "+style.Glyphs().Sep+" ")
 }
 
 func firstLineTUI(s string) string {

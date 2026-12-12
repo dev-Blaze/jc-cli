@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -53,7 +54,7 @@ func countPolicyStatuses(data []json.RawMessage, policyName string) (statusResul
 			Status string `json:"status"`
 		}
 		if err := json.Unmarshal(raw, &s); err != nil {
-			return statusResult{}, fmt.Errorf("policy status %d of %d did not decode: %w — compliance would be incomplete", i+1, len(data), err)
+			return statusResult{}, fmt.Errorf("policy status %d of %d did not decode: %w %s compliance would be incomplete", i+1, len(data), err, style.Glyphs().Dash)
 		}
 		b := statusBucket(s.Status)
 		switch b {

@@ -262,7 +262,7 @@ func (f *InsightsFormScreen) followLines() []string {
 	line := "FOLLOW on"
 	switch {
 	case f.req != nil && f.req.kind == reqFollow:
-		line += "  polling…"
+		line += "  polling" + style.Glyphs().Ellipsis
 	case s.err != "":
 		line += fmt.Sprintf("  %s, retry in %s", s.err, until(s.nextPoll.Sub(f.now())))
 	default:

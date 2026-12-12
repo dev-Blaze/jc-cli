@@ -43,7 +43,7 @@ func WindowTitle(profile, screen string) string {
 	}{{profile, titleProfileCells}, {screen, titleScreenCells}} {
 		clean := strings.Join(strings.Fields(safetext.Text(p.text)), " ")
 		if clean != "" {
-			parts = append(parts, ansi.Truncate(clean, p.cells, "…"))
+			parts = append(parts, ansi.Truncate(clean, p.cells, style.Glyphs().Ellipsis))
 		}
 	}
 	return strings.Join(parts, sep)

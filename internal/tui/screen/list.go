@@ -860,7 +860,7 @@ func (l *ListScreen) titleLine() string {
 	if len(l.all) > 0 || l.pg.complete {
 		c := l.countText()
 		if shown := len(l.table.Rows); shown != len(l.all) {
-			c = fmt.Sprintf("%d match · %s", shown, c)
+			c = fmt.Sprintf("%d match %s %s", shown, style.Glyphs().Sep, c)
 		}
 		parts = append(parts, c)
 	}
@@ -876,7 +876,7 @@ func (l *ListScreen) titleLine() string {
 		parts = append(parts, "updated "+ago(l.now().Sub(l.pg.fetchedAt)))
 	}
 	if len(parts) > 0 {
-		t += style.ResourceVerbs.Render("  " + strings.Join(parts, " · "))
+		t += style.ResourceVerbs.Render("  " + strings.Join(parts, " "+style.Glyphs().Sep+" "))
 	}
 	return fit(t, l.width)
 }
@@ -884,6 +884,7 @@ func (l *ListScreen) titleLine() string {
 // promptHint is the scoped help under the prompt: what the typed text means
 // and what Enter and Esc will do.
 func (l *ListScreen) promptHint() string {
+	sep := style.Glyphs().Sep
 	enter := "enter: search the server"
 	if !l.serverQuery() {
 		enter = "enter: match loaded rows (local, partial)"
@@ -893,16 +894,16 @@ func (l *ListScreen) promptHint() string {
 	}
 	switch l.preview.Kind {
 	case component.QuerySearch, component.QueryFilter:
-		return fmt.Sprintf("preview of loaded rows: %d of %d match · %s", len(l.table.Rows), len(l.all), enter)
+		return fmt.Sprintf("preview of loaded rows: %d of %d match %s %s", len(l.table.Rows), len(l.all), style.Glyphs().Sep, enter)
 	case component.QueryMalformed:
 		if l.filterBar.Value() != "" {
 			return "incomplete: " + l.preview.Err
 		}
 	}
 	if l.filterBar.HasChips() {
-		return "esc: stop typing (esc again clears filters) · bksp: remove chip · tab: field"
+		return "esc: stop typing (esc again clears filters) " + sep + " bksp: remove chip " + sep + " tab: field"
 	}
-	return "text, field=value or ~search · tab: field · esc: stop typing"
+	return "text, field=value or ~search " + sep + " tab: field " + sep + " esc: stop typing"
 }
 
 // chromeLines counts every line except the table rows.
@@ -968,13 +969,13 @@ func (l *ListScreen) statusLine() string {
 		msg := "page failed (rows kept): " + safe(l.pg.pageErr.Error())
 		var fe *fetch.FetchError
 		if errors.As(l.pg.pageErr, &fe) && fe.RetryAfter > 0 {
-			msg += fmt.Sprintf(" · the server asks for %ds", int((fe.RetryAfter+time.Second-1)/time.Second))
+			msg += fmt.Sprintf(" %s the server asks for %ds", style.Glyphs().Sep, int((fe.RetryAfter+time.Second-1)/time.Second))
 		}
-		warn(msg + " · m: retry")
+		warn(msg + " " + style.Glyphs().Sep + " m: retry")
 	case l.pg.inflight() && !l.pg.first:
-		s = append(s, l.spinner.View()+" loading more…")
+		s = append(s, l.spinner.View()+" loading more"+style.Glyphs().Ellipsis)
 	case l.pg.cancelled:
-		s = append(s, "load cancelled · m: resume")
+		s = append(s, "load cancelled "+style.Glyphs().Sep+" m: resume")
 	case l.pg.more:
 		s = append(s, "more available: scroll down or m to load")
 	case l.pg.loopNote != "":
@@ -1007,7 +1008,7 @@ func (l *ListScreen) statusLine() string {
 	if l.hiddenRight() > 0 || l.table.HorizontalOffset > 0 {
 		s = append(s, strings.TrimSpace(fmt.Sprintf("%d of %d columns shown  %s", l.visibleCols, l.totalCols, l.colHint())))
 	}
-	return style.DimRow.Render(fit(strings.Join(s, " · "), l.width))
+	return style.DimRow.Render(fit(strings.Join(s, " "+style.Glyphs().Sep+" "), l.width))
 }
 
 // colKeys scroll the columns that do not fit; the status line names them too.
@@ -1112,7 +1113,7 @@ func (l *ListScreen) View() string {
 		scope, partial := l.exportScope()
 		head := style.Help.Render(fit("Export: "+scope, l.width))
 		if partial {
-			head = style.Error.Render(fit("Export: "+scope+" (partial) — not every row is loaded", l.width))
+			head = style.Error.Render(fit("Export: "+scope+" (partial) "+style.Glyphs().Dash+" not every row is loaded", l.width))
 		}
 		out = append(out, head, style.Help.Render(fit("[j]son clipboard  [c]sv file  [J]son file  [esc] cancel", l.width)))
 	}

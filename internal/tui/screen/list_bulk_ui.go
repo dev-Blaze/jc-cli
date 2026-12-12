@@ -143,13 +143,13 @@ func (l *ListScreen) bulkView() string {
 		st.chooser.Width, st.chooser.Height = w, max(l.height-len(out), 1)
 		out = append(out, st.chooser.View())
 	case bulkPicking, bulkPreview:
-		out = append(out, l.spinner.View()+" "+fit("Reviewing "+safe(st.label())+" for "+what+"…", w-2))
+		out = append(out, l.spinner.View()+" "+fit("Reviewing "+safe(st.label())+" for "+what+style.Glyphs().Ellipsis, w-2))
 	case bulkConfirm:
-		out = append(out, style.Subtitle.Render(fit(safe(st.label())+": "+what+" · profile "+safe(profileOf(l.session))+" · list order, frozen at review", w)))
+		out = append(out, style.Subtitle.Render(fit(safe(st.label())+": "+what+" "+style.Glyphs().Sep+" profile "+safe(profileOf(l.session))+" "+style.Glyphs().Sep+" list order, frozen at review", w)))
 		st.confirm.SetSize(w, max(l.height-len(out)-1, 6))
 		out = append(out, st.confirm.View())
 	case bulkRun:
-		out = append(out, l.spinner.View()+" "+fit("Running "+safe(st.label())+" on "+what+"… do not leave (ctrl+c quits now)", w-2))
+		out = append(out, l.spinner.View()+" "+fit("Running "+safe(st.label())+" on "+what+style.Glyphs().Ellipsis+" do not leave (ctrl+c quits now)", w-2))
 	case bulkResult:
 		ok, bad := 0, 0
 		for _, r := range st.rows {

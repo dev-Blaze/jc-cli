@@ -71,7 +71,7 @@ func (s *AppleMDMMultiPayloadGuardScreen) View() string {
 		}
 	}
 	plain := func(s string) string { return s }
-	para(func(s string) string { return style.Error.Render(s) }, "Multi-payload profile — editing not yet supported.")
+	para(func(s string) string { return style.Error.Render(s) }, "Multi-payload profile "+style.Glyphs().Dash+" editing not yet supported.")
 	lines = append(lines, "")
 	para(plain, "This policy bundles multiple Apple payloads in one mobileconfig. The TUI's v1 edit flow only handles single-payload profiles.")
 	lines = append(lines, "")

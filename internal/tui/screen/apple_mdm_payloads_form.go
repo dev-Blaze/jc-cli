@@ -833,7 +833,7 @@ func (s *AppleMDMPayloadsFormScreen) View() string {
 		if s.mode == formModeEdit {
 			verb = "Updating"
 		}
-		return strings.Join(wrapCells(fmt.Sprintf("%s %s JumpCloud policy %q…", style.Glyphs().Spinner.Frames[0], verb, safe(s.policyName)), w), "\n")
+		return strings.Join(wrapCells(fmt.Sprintf("%s %s JumpCloud policy %q%s", style.Glyphs().Spinner.Frames[0], verb, safe(s.policyName), style.Glyphs().Ellipsis), w), "\n")
 	case s.stage == mdmFormStageSuccess:
 		verb := "Policy created."
 		if s.mode == formModeEdit {
@@ -913,7 +913,7 @@ func titleSuffix(title string) string {
 	if title == "" {
 		return ""
 	}
-	return " — " + safe(title)
+	return " " + style.Glyphs().Dash + " " + safe(title)
 }
 
 // mdmFieldIndices selects indices into s.fields whose entry matches pred.

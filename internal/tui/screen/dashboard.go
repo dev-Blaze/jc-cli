@@ -554,7 +554,7 @@ func aggregateUsersAt(data []json.RawMessage, now time.Time) (*userAggregation, 
 			PasswordExpired        json.RawMessage `json:"password_expired"`
 		}
 		if err := json.Unmarshal(raw, &u); err != nil {
-			return nil, fmt.Errorf("user %d of %d did not decode: %w — counts would be incomplete", i+1, len(data), err)
+			return nil, fmt.Errorf("user %d of %d did not decode: %w %s counts would be incomplete", i+1, len(data), err, style.Glyphs().Dash)
 		}
 		agg.Total++
 		switch {
@@ -629,7 +629,7 @@ func aggregateDevices(data []json.RawMessage, now time.Time) (*deviceAggregation
 			LastContact string `json:"lastContact"`
 		}
 		if err := json.Unmarshal(raw, &dev); err != nil {
-			return nil, fmt.Errorf("device %d of %d did not decode: %w — counts would be incomplete", i+1, len(data), err)
+			return nil, fmt.Errorf("device %d of %d did not decode: %w %s counts would be incomplete", i+1, len(data), err, style.Glyphs().Dash)
 		}
 		agg.Total++
 

@@ -845,7 +845,7 @@ func (f *InsightsFormScreen) statusLine() string {
 	var s string
 	switch {
 	case f.loading && n > 0:
-		s = fmt.Sprintf("%s loading more (%d shown)…", f.spinner.View(), n)
+		s = fmt.Sprintf("%s loading more (%d shown)%s", f.spinner.View(), n, style.Glyphs().Ellipsis)
 	case f.loading:
 		s = "querying events" // the loading panel below carries the spinner
 	case f.err != nil && n == 0:

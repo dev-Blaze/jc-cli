@@ -167,7 +167,7 @@ func (s *MFAOverviewScreen) loadOpt(refresh bool) tea.Cmd {
 				MFAEnrollment map[string]any `json:"mfaEnrollment"`
 			}
 			if err := json.Unmarshal(raw, &u); err != nil {
-				return mfaOverviewLoadedMsg{err: fmt.Errorf("user %d of %d did not decode: %w — the list would be incomplete", i+1, len(rows), err)}
+				return mfaOverviewLoadedMsg{err: fmt.Errorf("user %d of %d did not decode: %w %s the list would be incomplete", i+1, len(rows), err, style.Glyphs().Dash)}
 			}
 			data.TotalUsers++
 			if u.MFA.Exclusion {
@@ -286,7 +286,10 @@ func (s *MFAOverviewScreen) bodyLines() []string {
 // a margin: several lines, and box-drawing characters in plain mode).
 var mfaHeader = lipgloss.NewStyle().Bold(true).Foreground(style.ColorPrimary)
 
-const mfaNote = "Factor configuration (TOTP/WebAuthn/Push settings) is Admin Portal-only — no public API. Duo lives under Access → Duo Security."
+func mfaNote() string {
+	g := style.Glyphs()
+	return "Factor configuration (TOTP/WebAuthn/Push settings) is Admin Portal-only " + g.Dash + " no public API. Duo lives under Access " + g.Arrow + " Duo Security."
+}
 
 func (s *MFAOverviewScreen) w() int {
 	if s.width <= 0 {
@@ -297,7 +300,7 @@ func (s *MFAOverviewScreen) w() int {
 
 // noteLines is the Admin-Portal note wrapped to the width.
 func (s *MFAOverviewScreen) noteLines() []string {
-	return strings.Split(lipgloss.NewStyle().Width(s.w()).Render(style.Subtitle.Render(mfaNote)), "\n")
+	return strings.Split(lipgloss.NewStyle().Width(s.w()).Render(style.Subtitle.Render(mfaNote())), "\n")
 }
 
 // window is how many body lines fit above the note (one is the position
