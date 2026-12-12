@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -228,24 +229,50 @@ func (s *RecipeRunScreen) Init() tea.Cmd {
 	return nil
 }
 
-// redactedVars lists the resolved parameters. A variable whose value a step
-// redacts (a password flag) is marked sensitive explicitly; the plan redactor's
-// name heuristics are only a backstop.
+// redactedVars lists the resolved parameters. A variable is shown only when a
+// step is proven to print it: every occurrence in a step's arguments survives
+// redaction. One that any step hides (even when another slot in the same step
+// shows it), or that no step's arguments contain (unused, used only in a when
+// condition, or changed by quoting or a template function), is hidden: the
+// redaction cannot vouch for where it ends up. int and bool parameters are
+// validated and never secret. The plan redactor's name heuristics are a backstop.
 func (s *RecipeRunScreen) redactedVars() []string {
 	resolved, err := s.recipe.ResolveParams(s.params)
 	if err != nil || len(resolved) == 0 {
 		return nil
 	}
+	plain := map[string]bool{}
+	for _, p := range s.recipe.Parameters {
+		plain[p.Name] = p.Type == "int" || p.Type == "bool"
+	}
 	var sensitive []string
+	unproven := map[string]bool{}
 	for name, v := range resolved {
 		if v == "" {
 			continue
 		}
+		seen, hidden := false, false
 		for _, sp := range s.specs {
-			if strings.Contains(strings.Join(sp.toks, " "), v) && !strings.Contains(redactedCommand(sp.toks), v) {
-				sensitive = append(sensitive, "vars."+name)
-				break
+			raw := capSentinelRe.ReplaceAllString(strings.Join(sp.toks, " "), "{$1}")
+			red := strings.NewReplacer("[redacted]", "", "[hidden]", "").Replace(redactedCommand(sp.toks))
+			// A longer value that contains v (a short var inside another secret) is not an occurrence of v.
+			for other, u := range resolved {
+				if other != name && len(u) > len(v) && strings.Contains(u, v) {
+					raw, red = strings.ReplaceAll(raw, u, ""), strings.ReplaceAll(red, u, "")
+				}
 			}
+			n := strings.Count(raw, v)
+			if n == 0 {
+				continue
+			}
+			seen = true
+			if strings.Count(red, v) < n {
+				hidden = true
+			}
+		}
+		if hidden || (!seen && !plain[name]) {
+			sensitive = append(sensitive, "vars."+name)
+			unproven[name] = !hidden
 		}
 	}
 	payload, _ := json.Marshal(map[string]any{"vars": resolved})
@@ -259,8 +286,9 @@ func (s *RecipeRunScreen) redactedVars() []string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
 		shown := fmt.Sprint(vars[n])
-		if shown != resolved[n] && resolved[n] != "" {
-			// The redactor changed it: it is a secret wherever it appears.
+		// The redactor changed it: it is a secret wherever it appears. A short
+		// unproven value is not masked, or it would blank ordinary output.
+		if shown != resolved[n] && resolved[n] != "" && !(unproven[n] && len(resolved[n]) < 4) {
 			s.secretVals = append(s.secretVals, resolved[n])
 		}
 		out = append(out, fmt.Sprintf("%s = %v", safe(n), safe(shown)))
@@ -268,10 +296,17 @@ func (s *RecipeRunScreen) redactedVars() []string {
 	return out
 }
 
-// mask hides the value of every redacted variable inside display text.
+// mask hides every redacted variable inside display text: the value itself and
+// its JSON-escaped and URL-escaped forms, which tools echo back.
 func (s *RecipeRunScreen) mask(text string) string {
 	for _, v := range s.secretVals {
-		text = strings.ReplaceAll(text, v, "[redacted]")
+		forms := []string{v, url.QueryEscape(v), url.PathEscape(v)}
+		if j, err := json.Marshal(v); err == nil && len(j) > 2 {
+			forms = append(forms, string(j[1:len(j)-1]))
+		}
+		for _, f := range forms {
+			text = strings.ReplaceAll(text, f, "[redacted]")
+		}
 	}
 	return text
 }
@@ -615,7 +650,7 @@ func (s *RecipeRunScreen) classText(sp recipeStepSpec) string {
 func (s *RecipeRunScreen) reviewLines() []string {
 	var out []string
 	if s.err != "" {
-		out = append(out, t53Lines("", s.err)...)
+		out = append(out, t53Lines("", s.mask(s.err))...)
 		out[0] = style.Error.Render(out[0])
 		out = append(out, "")
 	}
@@ -674,7 +709,7 @@ func (s *RecipeRunScreen) runLines() []string {
 		if s.result == nil || i >= len(s.result.Steps) || st.status == "skipped" {
 			continue
 		}
-		out := s.result.Steps[i].Output
+		out := s.mask(s.result.Steps[i].Output)
 		if out == "" {
 			continue
 		}
@@ -692,13 +727,13 @@ func (s *RecipeRunScreen) runLines() []string {
 	}
 	if s.err != "" {
 		lines = append(lines, "")
-		for _, l := range t53Lines("  ", s.err) {
+		for _, l := range t53Lines("  ", s.mask(s.err)) {
 			lines = append(lines, style.Error.Render(l))
 		}
 	}
 	if s.done && s.result != nil && s.result.Message != "" {
 		lines = append(lines, "")
-		lines = append(lines, style.Category.Render("  "+safe(s.result.Message)))
+		lines = append(lines, style.Category.Render("  "+safe(s.mask(s.result.Message))))
 	}
 	return lines
 }
