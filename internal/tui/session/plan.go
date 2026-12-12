@@ -61,7 +61,7 @@ func (p *Plan) Details() Details {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a := p.action
-	d := Details{Org: "unknown", Class: "unknown", Targets: SanitizeArgv(a.Targets)}
+	d := Details{Org: "unknown", Class: "unknown", Targets: SanitizeTargets(a.Targets)}
 	if p.session != nil {
 		if p.session.OrgID() != "" {
 			d.Org = SanitizeArgv([]string{p.session.OrgID()})[0]

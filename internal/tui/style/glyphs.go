@@ -17,6 +17,11 @@ type GlyphSet struct {
 	Focus, Selected, Filled, Empty, Metric, LeftRight string
 	Spark                                             string
 	Spinner                                           spinner.Spinner
+	// Ellipsis marks a cut or pending text; it is 3 cells in ASCII, so budget by
+	// lipgloss.Width, never by a fixed 1.
+	Ellipsis string
+	// Sep separates inline items of one line (a hint row, a status line).
+	Sep string
 }
 
 var plain atomic.Bool
@@ -32,7 +37,7 @@ func Plain() bool     { return plain.Load() }
 // Glyphs returns the set for this terminal. Plain mode always uses ASCII.
 func Glyphs() GlyphSet {
 	if Plain() || ascii.Load() || os.Getenv("TERM") == "linux" || os.Getenv("JC_TUI_ASCII") == "1" {
-		return GlyphSet{">", ">", "#", ".", "o", "left/right", ".:-=+*#@", spinner.Line}
+		return GlyphSet{">", ">", "#", ".", "o", "left/right", ".:-=+*#@", spinner.Line, "...", "|"}
 	}
-	return GlyphSet{"▸", "▌", "█", "░", "◉", "←→", "▁▂▃▄▅▆▇█", spinner.Dot}
+	return GlyphSet{"▸", "▌", "█", "░", "◉", "←→", "▁▂▃▄▅▆▇█", spinner.Dot, "…", "·"}
 }

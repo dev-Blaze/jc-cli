@@ -695,7 +695,7 @@ func (s *WindowsMDMOMAURIFormScreen) sensitivePaths() []string {
 // mdmAction is the reviewed action: the exact payload plus the paths whose
 // values must never render.
 func (s *WindowsMDMOMAURIFormScreen) mdmAction() session.Action {
-	target := windowsMDMTarget(s.policyName)
+	target := s.policyName
 	if s.mode == formModeEdit {
 		target = s.editPolicyID
 	}

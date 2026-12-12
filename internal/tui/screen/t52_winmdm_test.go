@@ -284,7 +284,8 @@ func TestT52PlanAndTargetVisible(t *testing.T) {
 		d := t52Mount(e, 80, 24, mdmTestSession(), s)
 		d.Key("ctrl+s")
 		v := ansi.Strip(d.View())
-		for _, want := range []string{"Target: Lockdown", "Org:", "Count: 1", "y:confirm", "n/esc:cancel"} {
+		name := map[string]string{"oma": "Lockdown cameras", "registry": "Lockdown autorun"}[kind]
+		for _, want := range []string{"Target: " + name, "Org:", "Count: 1", "y:confirm", "n/esc:cancel"} {
 			if !strings.Contains(v, want) {
 				t.Fatalf("%s plan @80x24 lacks %q:\n%s", kind, want, v)
 			}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/safetext"
 )
 
 // Destination carries navigation intent without depending on a screen.
@@ -99,7 +100,7 @@ func NewAction(argv, targets []string, plan []byte, sensitive ...string) Action 
 	if b, err := json.MarshalIndent(RedactPlan(plan, sensitive...), "", "  "); err == nil {
 		fields = string(b)
 	}
-	a.Preview = fmt.Sprintf("Command: %s\nTargets: %s\nFields: %s\nSHA-256: %x", strings.Join(SanitizeArgv(argv), " "), strings.Join(SanitizeArgv(targets), ", "), fields, sum)
+	a.Preview = fmt.Sprintf("Command: %s\nTargets: %s\nFields: %s\nSHA-256: %x", strings.Join(SanitizeArgv(argv), " "), strings.Join(SanitizeTargets(targets), ", "), fields, sum)
 	return a
 }
 
@@ -245,6 +246,27 @@ func sanitizeURL(s string) string {
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// SanitizeTargets returns a display-only copy of target names or IDs. Unlike
+// argv, a target is one value that may hold spaces ("Offboard Contractor"), so
+// it is shown as written after terminal-unsafe bytes are stripped; each space
+// separated word still gets the argv secret and URL rules, and a flag-like
+// secret word hides only the word after it inside the same target. Never use it
+// for execution.
+func SanitizeTargets(targets []string) []string {
+	out := make([]string, len(targets))
+	for i, t := range targets {
+		words := SanitizeArgv(strings.Split(safetext.Text(t), " "))
+		for j := 1; j < len(words); j++ {
+			// A URL with a space in its userinfo splits; do not show the tail.
+			if words[j-1] == "[URL hidden]" && strings.Contains(words[j], "@") {
+				words[j] = "[URL hidden]"
+			}
+		}
+		out[i] = strings.Join(words, " ")
+	}
+	return out
 }
 
 // SanitizeArgv returns a display-only copy; never use it for execution.

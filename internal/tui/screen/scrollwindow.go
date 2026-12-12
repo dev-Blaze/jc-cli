@@ -47,9 +47,9 @@ func windowLines(lines []string, focusLine, budget int) []string {
 	}
 	if budget == 2 {
 		if focusLine > 0 {
-			return []string{style.Subtitle.Render(fmt.Sprintf("  … %d more above", focusLine)), lines[focusLine]}
+			return []string{style.Subtitle.Render(fmt.Sprintf("  %s %d more above", style.Glyphs().Ellipsis, focusLine)), lines[focusLine]}
 		}
-		return []string{lines[0], style.Subtitle.Render(fmt.Sprintf("  … %d more below", len(lines)-1))}
+		return []string{lines[0], style.Subtitle.Render(fmt.Sprintf("  %s %d more below", style.Glyphs().Ellipsis, len(lines)-1))}
 	}
 
 	// Reserve marker lines: clipping above and/or below each consume
@@ -81,11 +81,11 @@ func windowLines(lines []string, focusLine, budget int) []string {
 
 	var out []string
 	if start > 0 {
-		out = append(out, style.Subtitle.Render(fmt.Sprintf("  … %d more above", start)))
+		out = append(out, style.Subtitle.Render(fmt.Sprintf("  %s %d more above", style.Glyphs().Ellipsis, start)))
 	}
 	out = append(out, lines[start:end]...)
 	if end < len(lines) {
-		out = append(out, style.Subtitle.Render(fmt.Sprintf("  … %d more below", len(lines)-end)))
+		out = append(out, style.Subtitle.Render(fmt.Sprintf("  %s %d more below", style.Glyphs().Ellipsis, len(lines)-end)))
 	}
 	return out
 }

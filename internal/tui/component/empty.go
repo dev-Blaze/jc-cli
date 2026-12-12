@@ -37,6 +37,7 @@ func actionLines(w int, bs []key.Binding) []line {
 		}
 		chunks = append(chunks, clean(h.Key)+" "+clean(h.Desc))
 	}
+	sep := " " + style.Glyphs().Sep + " "
 	var out []line
 	cur := ""
 	for _, c := range chunks {
@@ -44,8 +45,8 @@ func actionLines(w int, bs []key.Binding) []line {
 		switch {
 		case cur == "":
 			cur = c
-		case lipgloss.Width(cur)+lipgloss.Width(" · ")+lipgloss.Width(c) <= w:
-			cur += " · " + c
+		case lipgloss.Width(cur)+lipgloss.Width(sep)+lipgloss.Width(c) <= w:
+			cur += sep + c
 		default:
 			out = append(out, line{text: cur, st: style.Help})
 			cur = c
@@ -189,7 +190,8 @@ func fit(w, h int, body, footer []line) []line {
 		}
 		body = body[:h-len(footer)]
 		last := &body[len(body)-1]
-		last.text = cutWidth(last.text, w-1) + "…"
+		e := style.Glyphs().Ellipsis
+		last.text = cutWidth(cutWidth(last.text, max(w-lipgloss.Width(e), 0))+e, w)
 	}
 	return append(body, footer...)
 }

@@ -64,9 +64,9 @@ func (h Header) View() string {
 	if len(crumbs) == 0 {
 		return identity
 	}
-	separator, ellipsis := " › ", "…"
+	separator, ellipsis := " › ", style.Glyphs().Ellipsis
 	if style.Glyphs().Focus == ">" {
-		separator, ellipsis = " > ", "..."
+		separator = " > "
 	}
 	trail := strings.Join(crumbs, separator)
 	for len(crumbs) > 1 && lipgloss.Width(trail) > available {
