@@ -156,11 +156,3 @@ func windowsListBindings(in []binding.Binding, idx, n int, enterDesc string) []b
 	}
 	return out
 }
-
-// windowsMDMTarget is the plan target of a policy that has no ID yet: its name
-// with plain spaces swapped for no-break spaces. SanitizeArgv hides any target
-// holding a plain space, which would leave the plan naming no target; the
-// no-break space prints as a space and is not one to that rule.
-func windowsMDMTarget(name string) string {
-	return strings.Join(strings.Fields(name), "\u00a0")
-}
