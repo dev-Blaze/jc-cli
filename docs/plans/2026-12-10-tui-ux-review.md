@@ -186,7 +186,7 @@ Evidence came from reading the code and from rendering screens through `App.View
   - Recipe list: `y`/`Y` (`recipe_list.go:167`).
   - Bundle apply, device settings and password policy: `y` only, with no capital Y.
   - Workflow authoring.
-  
+
   The generic form submits with no preview, although edit mode already computes the changed fields (`form.go:374-412`). Bundle apply and recipes already have a proper plan stage, which is a good pattern. Feedback problems:
   - Delete flashes `"Deleted Users"`: the plural resource type, not the item (`detail.go:201-203`). Create/update flash `"Created Users"`.
   - All flashes are green (`statusbar.go:41`), including `"Export error: …"`.
@@ -278,7 +278,7 @@ Evidence came from reading the code and from rendering screens through `App.View
   - `Value`: normal text.
   - `Hint`: muted, never bold.
   - `Badge`/`Pill`: small rounded background chips for status and counts.
-  
+
   Render tabs as an underlined tab bar (`Fields │ Associations (6)`). Use `Hint` for every footer and scroll marker. Ban direct `lipgloss.Color("#…")` outside `style.go`; the grep is clean today, so add a lint test to keep it that way.
 - **Risk:** None.
 

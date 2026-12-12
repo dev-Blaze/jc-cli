@@ -1,4 +1,13 @@
-# R7 verdict: **BLOCK**
+# R7 final verdict: PASS at aa4930b
+
+The independent recheck closed B1 and N1. No new blockers were found.
+
+- Detail and bulk confirmations showed the input and explained same-length mismatches at 80×24, 100×30 and 200×50. Editing cleared the notice. Wrong text, cancellation and uppercase Y did not authorize writes; the exact phrase followed by Enter and lowercase y produced one fake delete per target.
+- The reviewer checked Unicode, invisible characters, control sequences, long input and the updated snapshots with a fake clipboard and transport. At 80×24 a target name around 1,000 characters can still crowd out the input and feedback.
+- The Windows OMA snapshot now matches the production `mutating` classification.
+- Integration reran the build, repository tests, ASCII and NO_COLOR suites, race tests on API/config/cmd/TUI, formatting, lint, documentation and site checks. All passed. The write-guard matrix reported 291 passes including the parent, with no skips.
+
+## Original R7 verdict at 4611386: BLOCK
 
 Every R7 gate is green, and I found no tenant-isolation, read_only or secret-handling failures. One defect blocks release: the typed-name delete confirmation shows nothing of what you type and says nothing when it rejects a wrong name. The fix is small. The worktree was `/tmp/jc-wt/r7` detached at 4611386, and I made no commits. It is clean again: my probe files, the Go-cache temp dir and the gate logs are deleted.
 
