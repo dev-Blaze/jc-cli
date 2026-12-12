@@ -832,7 +832,7 @@ func fit(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	return ansi.Truncate(s, w, "…")
+	return ansi.Truncate(s, w, style.Glyphs().Ellipsis)
 }
 
 func ago(d time.Duration) string {

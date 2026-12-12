@@ -38,7 +38,7 @@ func (l Loading) View() string {
 	if noun == "" {
 		noun = "data"
 	}
-	text := "Loading " + noun + "…"
+	text := "Loading " + noun + style.Glyphs().Ellipsis
 	if l.Plain || style.Plain() { // plain mode is global: a caller cannot forget it
 		if strings.TrimSpace(l.PlainText) == "" {
 			l.PlainText = text

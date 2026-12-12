@@ -14,10 +14,7 @@ var homeCategory = style.Category.UnsetMarginTop()
 
 // ellipsis is the glyph that marks a cut name.
 func ellipsis() string {
-	if style.Glyphs().Focus == ">" {
-		return "..."
-	}
-	return "…"
+	return style.Glyphs().Ellipsis
 }
 
 // ellipsize cuts s to w display cells, ending in an ellipsis when it was cut.

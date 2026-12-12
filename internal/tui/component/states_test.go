@@ -95,7 +95,7 @@ func TestLoadingElapsedFromInjectedClock(t *testing.T) {
 		SkeletonWidths: []int{10, 20, 8}, Actions: []key.Binding{bind("esc", "cancel")}}
 	out := l.View()
 	e := style.Glyphs().Empty
-	for _, want := range []string{"Loading users…", "3.2s", "esc cancel", strings.Repeat(e, 10) + "  " + strings.Repeat(e, 20) + "  " + strings.Repeat(e, 8)} {
+	for _, want := range []string{"Loading users" + style.Glyphs().Ellipsis, "3.2s", "esc cancel", strings.Repeat(e, 10) + "  " + strings.Repeat(e, 20) + "  " + strings.Repeat(e, 8)} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
 		}
@@ -129,7 +129,7 @@ func TestLoadingPlain(t *testing.T) {
 	l := Loading{Width: 30, Height: 4, Noun: "users", Plain: true, Frame: 3, SkeletonWidths: []int{5},
 		Started: time.Unix(0, 0), Now: time.Now}
 	out := l.View()
-	if out != "Loading users…" {
+	if out != "Loading users"+style.Glyphs().Ellipsis {
 		t.Errorf("got %q", out)
 	}
 	l.PlainText = "fetching users, please wait"

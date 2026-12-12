@@ -5,6 +5,27 @@ package style
 
 import "github.com/charmbracelet/lipgloss"
 
+// Bordered is a style whose border follows the glyph mode on every render: the
+// Unicode border normally, the ASCII one when Glyphs() is ASCII (JC_TUI_ASCII,
+// TERM=linux, plain). Package-level styles are built once at init, before the
+// mode is known, so the choice cannot be baked into a lipgloss.Style there.
+type Bordered struct{ unicode, ascii lipgloss.Style }
+
+func bordered(s lipgloss.Style) Bordered {
+	return Bordered{unicode: s, ascii: s.BorderStyle(lipgloss.ASCIIBorder())}
+}
+
+// Style returns the style for the current glyph mode.
+func (b Bordered) Style() lipgloss.Style {
+	if Glyphs().Focus == ">" {
+		return b.ascii
+	}
+	return b.unicode
+}
+
+// Render renders with the current mode's border.
+func (b Bordered) Render(strs ...string) string { return b.Style().Render(strs...) }
+
 // Colors used throughout the TUI.
 var (
 	ColorPrimary   = lipgloss.AdaptiveColor{Light: "#5B21B6", Dark: "#A78BFA"}
@@ -23,7 +44,7 @@ var (
 // Semantic styles; selection callers must render a visible gutter.
 var (
 	H1         = lipgloss.NewStyle().Bold(true).Foreground(ColorPrimary)
-	H2         = lipgloss.NewStyle().Bold(true).Foreground(ColorPrimary).BorderBottom(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(ColorBorder)
+	H2         = bordered(lipgloss.NewStyle().Bold(true).Foreground(ColorPrimary).BorderBottom(true).BorderStyle(lipgloss.NormalBorder()).BorderForeground(ColorBorder))
 	Label      = lipgloss.NewStyle().Foreground(ColorDimText)
 	Value      = lipgloss.NewStyle().Foreground(ColorText)
 	Hint       = lipgloss.NewStyle().Foreground(ColorMuted)
@@ -34,7 +55,7 @@ var (
 	BadgeMuted = Hint
 	Selected   = lipgloss.NewStyle().Bold(true).Foreground(ColorText).Background(colorSelection)
 	Focus      = lipgloss.NewStyle().Bold(true).Foreground(ColorHighlight)
-	Border     = lipgloss.NewStyle().BorderStyle(lipgloss.NormalBorder()).BorderForeground(ColorBorder)
+	Border     = bordered(lipgloss.NewStyle().BorderStyle(lipgloss.NormalBorder()).BorderForeground(ColorBorder))
 
 	Title = H1
 
@@ -42,12 +63,12 @@ var (
 			Foreground(ColorSecondary).
 			Bold(true)
 
-	TableHeader = lipgloss.NewStyle().
+	TableHeader = bordered(lipgloss.NewStyle().
 			Bold(true).
 			Foreground(ColorSecondary).
 			BorderBottom(true).
 			BorderStyle(lipgloss.NormalBorder()).
-			BorderForeground(ColorBorder)
+			BorderForeground(ColorBorder))
 
 	SelectedRow = Selected
 
@@ -57,11 +78,11 @@ var (
 	DimRow = lipgloss.NewStyle().
 		Foreground(ColorDimText)
 
-	FilterInput = lipgloss.NewStyle().
+	FilterInput = bordered(lipgloss.NewStyle().
 			Foreground(ColorText).
 			BorderStyle(lipgloss.RoundedBorder()).
 			BorderForeground(ColorPrimary).
-			Padding(0, 1)
+			Padding(0, 1))
 
 	FilterChip = lipgloss.NewStyle().
 			Foreground(ColorText).
@@ -76,11 +97,11 @@ var (
 				Foreground(ColorHighlight).
 				Bold(true)
 
-	StatusBar = lipgloss.NewStyle().
+	StatusBar = bordered(lipgloss.NewStyle().
 			Foreground(ColorDimText).
 			BorderTop(true).
 			BorderStyle(lipgloss.NormalBorder()).
-			BorderForeground(ColorBorder)
+			BorderForeground(ColorBorder))
 
 	Help = Hint
 
@@ -115,18 +136,18 @@ var (
 	Spinner = lipgloss.NewStyle().
 		Foreground(ColorPrimary)
 
-	SectionHeader = lipgloss.NewStyle().
+	SectionHeader = bordered(lipgloss.NewStyle().
 			Bold(true).
 			Foreground(ColorPrimary).
 			BorderBottom(true).
 			BorderStyle(lipgloss.NormalBorder()).
 			BorderForeground(ColorBorder).
-			MarginTop(1)
+			MarginTop(1))
 
-	WidgetBox = lipgloss.NewStyle().
+	WidgetBox = bordered(lipgloss.NewStyle().
 			BorderStyle(lipgloss.RoundedBorder()).
 			BorderForeground(ColorBorder).
-			Padding(1, 2)
+			Padding(1, 2))
 
 	SectionDivider = lipgloss.NewStyle().
 			Foreground(ColorBorder)

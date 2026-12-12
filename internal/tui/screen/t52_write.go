@@ -104,7 +104,8 @@ func wrapLines(text string, w, indent, max int) []string {
 	pad := strings.Repeat(" ", indent)
 	all := strings.Split(ansi.Hardwrap(ansi.Wordwrap(text, w, ""), w, true), "\n")
 	if max > 0 && len(all) > max {
-		all = append(all[:max-1], ansi.Truncate(all[max-1], w-1, "")+"…")
+		e := style.Glyphs().Ellipsis
+		all = append(all[:max-1], ansi.Truncate(all[max-1], w-lipgloss.Width(e), "")+e)
 	}
 	for i := range all {
 		all[i] = pad + all[i]
@@ -120,7 +121,7 @@ func maxInt(a, b int) int {
 }
 
 // clipCells cuts a styled line to w cells.
-func clipCells(s string, w int) string { return ansi.Truncate(s, w, "…") }
+func clipCells(s string, w int) string { return ansi.Truncate(s, w, style.Glyphs().Ellipsis) }
 
 // windowsFormSize is the content size, with the unsized fallback.
 func windowsFormSize(w, h int) (int, int) {
