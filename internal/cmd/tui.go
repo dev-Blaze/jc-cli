@@ -54,7 +54,7 @@ var tuiSwitchTimeout = 3 * time.Second
 // or the network.
 var (
 	tuiResolveAuth = api.ResolveActiveAuth
-	tuiOrgProbe    = probeVisibleOrgs
+	tuiOrgProbe    = probeVisibleOrgs // the ids of the organizations the active credential sees
 	// tuiRecipeActive reports a recipe whose write lease is still held. The lease
 	// outlives the run screen, so the shell cannot see it on the stack.
 	tuiRecipeActive = screen.RecipeRunActive
@@ -89,18 +89,35 @@ func freezeTUIFlagSettings() {
 // palette, recents and recipe runner. Nothing of the old session is reused, and
 // no viper key is written while a program is running: the switch happens
 // between programs, after the old session's work has been stopped.
+//
+// Every session, the first one and the one a failed switch falls back to
+// included, starts only after verifyTUIOrg has attributed the credential to the
+// organization the profile names; writes stay blocked until it has.
 func runTUILoop(run func(*tui.App) error) error {
 	pins := tuiLaunchPins()
 	freezeTUIFlagSettings()
-	var undo func() // puts back the profile the TUI was launched with
+	var undo func()    // puts back the profile the TUI was launched with
+	var last *tuiBuild // its screen hooks are put back only when the TUI exits
 	defer func() {
+		if last != nil {
+			last.restore()
+		}
 		if undo != nil {
 			undo()
 		}
 	}()
-	notice, writesBlocked := "", ""
+	notice := ""
 	for {
-		b := buildTUIApp(pins, notice, writesBlocked)
+		blocked := verifyTUIOrg()
+		switch {
+		case blocked == "":
+		case notice == "":
+			notice = "Read-only: " + safetext.Text(blocked)
+		default:
+			notice += " (read-only: " + safetext.Text(blocked) + ")"
+		}
+		b := buildTUIApp(pins, notice, blocked)
+		last = b
 		err := run(b.app)
 		b.close()
 		target, switching := b.app.SwitchRequest()
@@ -112,8 +129,7 @@ func runTUILoop(run func(*tui.App) error) error {
 			notice = "Profile not switched: " + safetext.Text(err.Error())
 			continue
 		}
-		blocked, err := verifyTUISwitch(target)
-		if err != nil {
+		if err := verifyTUICredential(); err != nil {
 			restore()
 			notice = fmt.Sprintf("Profile %s not switched: %s", safetext.Text(target), safetext.Text(err.Error()))
 			continue
@@ -122,10 +138,6 @@ func runTUILoop(run func(*tui.App) error) error {
 			undo = restore
 		}
 		notice = "Switched to profile " + safetext.Text(target)
-		if blocked != "" {
-			notice += " (read-only: " + safetext.Text(blocked) + ")"
-		}
-		writesBlocked = blocked
 	}
 }
 
@@ -133,17 +145,19 @@ func runTUILoop(run func(*tui.App) error) error {
 type tuiBuild struct {
 	app     *tui.App
 	session *session.Session
-	restore func() // screen-package hooks back to their startup values
+	restore func() // screen-package hooks back to their startup values; the loop calls it once, at exit
 }
 
 // close ends the session: no more of its requests start, and the program-send
-// hook no longer reaches the finished program.
+// hook no longer reaches the finished program. The gate stays paused and the
+// screen factories stay the paused gate's wrappers until the next session
+// replaces them: putting the startup factories back here would let a late
+// command of this session build a client under the next profile.
 func (b *tuiBuild) close() {
 	if g := b.session.Gate(); g != nil {
 		_ = g.Pause(tuiSwitchTimeout)
 	}
 	screen.RegisterTeaProgram(discardProgram{})
-	b.restore()
 }
 
 type discardProgram struct{}
@@ -230,50 +244,70 @@ func quiesceTUISession(sess *session.Session, profile string) error {
 	return nil
 }
 
-// verifyTUISwitch checks the already-selected profile before a session starts
-// on it. It fails when the profile has no usable credential. It returns a
-// non-empty reason when writes must stay blocked: with no org_id on the
-// profile, a key that sees several organizations cannot be attributed to one,
-// and one whose organizations cannot be listed is not verified.
-func verifyTUISwitch(profile string) (writesBlocked string, err error) {
+// verifyTUICredential checks the already-selected profile before a session
+// starts on it: it must have a usable credential.
+func verifyTUICredential() error {
 	r := tuiResolveAuth(api.Hint{})
 	if r.Source == "(unset)" || strings.Contains(r.Source, "unavailable") || strings.Contains(r.Source, "no client credentials") {
-		return "", fmt.Errorf("no usable credential (%s)", r.Source)
+		return fmt.Errorf("no usable credential (%s)", r.Source)
 	}
-	if config.ProfileRole(profile) != "" || config.OrgID() != "" {
-		return "", nil // read-only already, or the org is named explicitly
-	}
-	n, err := tuiOrgProbe()
-	switch {
-	case err != nil:
-		return "the organization could not be verified: " + err.Error(), nil
-	case n != 1:
-		return fmt.Sprintf("the credential sees %d organizations and the profile has no org_id", n), nil
-	}
-	return "", nil
+	return nil
 }
 
-// probeVisibleOrgs counts the organizations the active credential can see.
-func probeVisibleOrgs() (int, error) {
+// verifyTUIOrg is the one org-attribution check, run for the active profile
+// before every session. Ordinary requests carry no org header, so the
+// organization a write lands in is the one the credential belongs to. It
+// returns "" only when the credential sees exactly one organization and, if the
+// profile names an org_id, that is the one. Anything else, a failed lookup
+// included, is a reason to block every tenant write. Neither a role nor a
+// configured org_id is taken as proof, so none of them skips the lookup.
+func verifyTUIOrg() string {
+	ids, err := tuiOrgProbe()
+	want := config.OrgID()
+	switch {
+	case err != nil:
+		return "the organization could not be verified: " + safetext.Text(err.Error())
+	case len(ids) == 0:
+		return "the credential sees no organization, so it cannot be verified"
+	case len(ids) > 1:
+		return fmt.Sprintf("the credential sees %d organizations and requests name none of them", len(ids))
+	case ids[0] == "":
+		return "the organization could not be verified: it has no id"
+	case want != "" && ids[0] != want:
+		return fmt.Sprintf("the profile's org_id %s is not the credential's organization %s", safetext.Text(want), safetext.Text(ids[0]))
+	}
+	return ""
+}
+
+// probeVisibleOrgs lists the ids of the organizations the active credential can see.
+func probeVisibleOrgs() ([]string, error) {
 	c, err := tuiV1Factory()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	data, err := c.Get(ctx, "/organizations")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
+	return parseOrgIDs(data)
+}
+
+func parseOrgIDs(data []byte) ([]string, error) {
 	var w struct {
 		Results []api.Organization `json:"results"`
 	}
 	if json.Unmarshal(data, &w) == nil && w.Results != nil {
-		return len(w.Results), nil
+		ids := make([]string, len(w.Results))
+		for i, o := range w.Results {
+			ids[i] = o.ID
+		}
+		return ids, nil
 	}
 	var one api.Organization
 	if json.Unmarshal(data, &one) == nil && one.ID != "" {
-		return 1, nil
+		return []string{one.ID}, nil
 	}
-	return 0, fmt.Errorf("unrecognized /organizations response")
+	return nil, fmt.Errorf("unrecognized /organizations response")
 }

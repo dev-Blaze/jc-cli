@@ -96,7 +96,8 @@ func newT61Env(t *testing.T) *t61Env {
 	tuiV2Factory = func() (*api.V2Client, error) { return &api.V2Client{Client: client()}, nil }
 	tuiInsightsFactory = func() (*api.InsightsClient, error) { return &api.InsightsClient{Client: client()}, nil }
 	tuiResolveAuth = func(api.Hint) api.ResolvedAuth { return api.ResolvedAuth{Source: "profile config (plaintext)"} }
-	tuiOrgProbe = func() (int, error) { t.Fatal("org probe reached the network seam unexpectedly"); return 0, nil }
+	// The probe answers from the fake tenant's list, without a request.
+	tuiOrgProbe = func() ([]string, error) { return parseOrgIDs([]byte(e.orgs[config.ActiveProfile()])) }
 	tuiRecipeActive = func() (string, bool) { return "", false }
 	tuiSwitchTimeout = 2 * time.Second
 	return e
@@ -573,32 +574,41 @@ func TestT61FailedCredentialKeepsTheOldSessionAndProfile(t *testing.T) {
 	}
 }
 
+// A switch to a profile without org_id: one visible org allows writes, several
+// or an unverifiable one block them (reads stay). T-6.4 covers launch, mismatch
+// and restoration.
 func TestT61AmbiguousOrgBlocksWritesNotReads(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		n         int
+		ids       []string
 		err       error
 		wantBlock string
 	}{
-		{"several orgs", 2, nil, "sees 2 organizations"},
-		{"cannot verify", 0, errors.New("boom"), "could not be verified: boom"},
-		{"exactly one", 1, nil, ""},
+		{"several orgs", []string{"x1", "x2"}, nil, "sees 2 organizations"},
+		{"cannot verify", nil, errors.New("boom"), "could not be verified: boom"},
+		{"exactly one", []string{"x1"}, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newT61Env(t)
-			probes := 0
-			tuiOrgProbe = func() (int, error) { probes++; return tc.n, tc.err }
+			probes := map[string]int{}
+			tuiOrgProbe = func() ([]string, error) {
+				p := config.ActiveProfile()
+				probes[p]++
+				if p != "c" {
+					return parseOrgIDs([]byte(e.orgs[p]))
+				}
+				return tc.ids, tc.err
+			}
 			t61Sessions(t,
 				func(l *t61Loop, a *session.Session) {
 					l.run(l.app.Init())
 					l.key("P", "down", "down", "enter") // c has no org_id
 				},
 				func(l *t61Loop, c *session.Session) {
-					if c.Profile() != "c" || c.OrgID() != "" || probes != 1 {
-						t.Fatalf("c = %s org=%q probes=%d", c.Profile(), c.OrgID(), probes)
+					if c.Profile() != "c" || c.OrgID() != "" || probes["c"] != 1 {
+						t.Fatalf("c = %s org=%q probes=%v", c.Profile(), c.OrgID(), probes)
 					}
-					act := session.NewAction([]string{"jc", "users", "delete"}, []string{"u1"}, []byte(`{"id":"u1"}`))
-					err := c.Check(act)
+					err := c.Check(t64Delete())
 					if tc.wantBlock == "" {
 						if err != nil || !c.Writable() {
 							t.Fatalf("single org must allow writes: %v", err)
@@ -620,14 +630,6 @@ func TestT61AmbiguousOrgBlocksWritesNotReads(t *testing.T) {
 			e.assertConfigUntouched()
 		})
 	}
-	// A read-only profile and a profile with an explicit org never probe.
-	e := newT61Env(t)
-	tuiOrgProbe = func() (int, error) { t.Fatal("unneeded probe"); return 0, nil }
-	t61Sessions(t,
-		func(l *t61Loop, a *session.Session) { l.run(l.app.Init()); l.key("P", "down", "enter") },
-		func(l *t61Loop, b *session.Session) {},
-	)
-	e.assertConfigUntouched()
 }
 
 func TestT61SwitchToNonexistentProfileIsRefused(t *testing.T) {
