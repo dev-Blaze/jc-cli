@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 // t58Policies builds n patch policies spread over macOS, Windows and Linux.
@@ -140,7 +141,7 @@ func TestT58DirectoryHealthUnknownVsEmpty(t *testing.T) {
 		uxRaw(`{"id":"d3","name":"Broken","type":"office_365","oAuthStatus":{"error":"invalid_grant","errorMessage":"expired"}}`),
 	}), 100, 24)
 	v := d.View()
-	for _, want := range []string{"3 integrations — 1 with OAuth errors, 1 health unknown", "unknown", "ok", "error: invalid_grant"} {
+	for _, want := range []string{"3 integrations " + style.Glyphs().Dash + " 1 with OAuth errors, 1 health unknown", "unknown", "ok", "error: invalid_grant"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("missing %q:\n%s", want, v)
 		}

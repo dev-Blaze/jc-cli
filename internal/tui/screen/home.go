@@ -895,6 +895,9 @@ func (h *HomeScreen) headerLine(c gridCell, selected bool, w int) string {
 		return homeCategory.Render(ellipsize(name, w))
 	}
 	glyph := style.Glyphs().Focus
+	if style.ASCII() {
+		glyph = "+" // Reserve > for the focused row.
+	}
 	text := fmt.Sprintf("%s %s (%d)", glyph, name, c.count)
 	if selected {
 		return style.SelectedRow.Render(padTo("> "+ellipsize(text, w-2), w))

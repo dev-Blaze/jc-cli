@@ -7,6 +7,7 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 func t58Device1(t *testing.T, dev *t58Device, sess *session.Session, w, h int) (*uxDriver, *DeviceSettingsScreen, *uxEnv) {
@@ -273,7 +274,7 @@ func TestT58PasswordPolicyPlanConfirmCancelAndVerifiedSave(t *testing.T) {
 	d, s, _ := t58Password(t, o, t58Sess("org-1"), 80, 24)
 	d.Key(" ", "ctrl+s")
 	v := d.View()
-	for _, want := range []string{"Change: Enforce minimum length: true → false", "Acme", "org-1"} {
+	for _, want := range []string{"Change: Enforce minimum length: true " + style.Glyphs().Arrow + " false", "Acme", "org-1"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("plan lacks %q:\n%s", want, v)
 		}

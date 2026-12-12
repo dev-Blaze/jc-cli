@@ -10,6 +10,7 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 func overrideDirectoriesClient(t *testing.T, url string) {
@@ -48,7 +49,7 @@ func TestDirectoriesListScreen_HealthAndDrill(t *testing.T) {
 
 	view := s.View()
 	for _, want := range []string{
-		"2 integrations — 1 with OAuth errors, 1 health unknown",
+		"2 integrations " + style.Glyphs().Dash + " 1 with OAuth errors, 1 health unknown",
 		"Workspace", "Broken O365",
 		"error: invalid_grant",
 	} {

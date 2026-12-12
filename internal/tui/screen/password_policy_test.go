@@ -12,6 +12,7 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/style"
 )
 
 // startOrgServer stubs the V1 org endpoints. The settings object
@@ -144,7 +145,7 @@ func TestPasswordPolicyScreen_EditAndSavePreservesSiblings(t *testing.T) {
 		t.Fatalf("stage = %v, want confirm", s.stage)
 	}
 	view := s.View()
-	for _, want := range []string{"Enforce minimum length: true → false", "Minimum length: 8 → 12"} {
+	for _, want := range []string{"Enforce minimum length: true " + style.Glyphs().Arrow + " false", "Minimum length: 8 " + style.Glyphs().Arrow + " 12"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("confirm missing %q:\n%s", want, view)
 		}

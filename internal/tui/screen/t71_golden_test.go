@@ -524,6 +524,8 @@ func t71CheckGolden(t *testing.T, name, got string) {
 // Every state renders deterministically (twice, byte for byte), passes FIT and
 // VISIBILITY at every size, and matches its golden.
 func TestT71Golden(t *testing.T) {
+	// Each snapshot selects its own glyph mode, independent of the caller's shell.
+	t.Setenv("JC_TUI_ASCII", "")
 	states := t71States()
 	if len(states) < 30 {
 		t.Fatalf("only %d golden states", len(states))
