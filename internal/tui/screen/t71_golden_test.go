@@ -380,6 +380,7 @@ func t71With(l t71Look, fn func()) {
 func t71Capture(t *testing.T, st t71State) (string, string) {
 	t.Helper()
 	e := newUXEnv(t)
+	e.NormAges = true
 	var b uxBuf
 	b.f("# state: %s\n# witnesses: %s\n# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review\n\n", st.Name, st.Note)
 	sizes := st.Sizes

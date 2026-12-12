@@ -255,6 +255,11 @@ type uxEnv struct {
 	// NoInject makes the driver leave screens alone: they must take their
 	// fetcher from the session the App attaches (T-7.1 session-path checks).
 	NoInject bool
+
+	// NormAges masks relative ages that depend on the wall clock (an event "954d
+	// ago", a user created "2y ago", "updated 7s ago") with same-width
+	// placeholders, so goldens do not change with the date or a slow machine.
+	NormAges bool
 }
 
 func uxSwap[T any](t *testing.T, ptr *T, v T) {
@@ -355,10 +360,31 @@ func newUXEnv(t *testing.T) *uxEnv {
 
 // norm replaces machine-specific text (the temp dir) so witnesses are stable.
 func (e *uxEnv) norm(s string) string {
+	if e.NormAges {
+		s = uxAgeRe.ReplaceAllStringFunc(s, func(m string) string {
+			return uxAgeUnitRe.ReplaceAllStringFunc(m, func(a string) string { return strings.Repeat("N", len(a)) })
+		})
+		s = uxUpdatedRe.ReplaceAllString(s, "updated just now")
+		// Wall-derived timestamps (device lastContact) are in the current year or
+		// later, however a narrow column cut them; fixture dates are 2024.
+		s = uxWallTimeRe.ReplaceAllStringFunc(s, func(m string) string {
+			return uxDigitRe.ReplaceAllString(m, "X")
+		})
+	}
 	s = uxNowRe.ReplaceAllString(s, "XXXX-XX-XXTXX:XX:XXZ")
 	s = uxNowCutRe.ReplaceAllString(s, "XXXX-XX-XXTXX:~")
 	return uxStampRe.ReplaceAllString(strings.ReplaceAll(s, e.Dir, "$TMP"), "<stamp>")
 }
+
+// uxAgeRe matches a relative age that sits next to an absolute time or in
+// parentheses: "2y ago (2024-01-02 03:04:05 UTC)" and "(954d ago)".
+var (
+	uxAgeRe      = regexp.MustCompile(`\d+(?:y|mo|d|h|m) ago \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC\)|\(\d+(?:y|mo|d|h|m|s) ago\)`)
+	uxAgeUnitRe  = regexp.MustCompile(`\d+(?:y|mo|d|h|m|s)`)
+	uxWallTimeRe = regexp.MustCompile(`20(?:2[5-9]|[3-9]\d)-\d\d-\d\dT[0-9:]*~?Z?`)
+	uxDigitRe    = regexp.MustCompile(`\d`)
+	uxUpdatedRe  = regexp.MustCompile(`updated (?:just now|\d+[sm] ago)`)
+)
 
 // uxNowRe matches whole-second UTC timestamps. Only fixtures derived from the
 // wall clock (device lastContact, which the dashboard buckets by age) produce

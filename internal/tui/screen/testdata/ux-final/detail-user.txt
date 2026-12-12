@@ -23,7 +23,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 lines 1-16 of 21  j:down
@@ -52,7 +52,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 lines 1-16 of 21  j:down
@@ -81,7 +81,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 totp_enabled    false
@@ -114,7 +114,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 totp_enabled    false
@@ -147,7 +147,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 totp_enabled    false
@@ -180,7 +180,7 @@ activated       true
 suspended       false
 account_locked  false
 state           ACTIVATED
-created         2y ago (2024-01-02 03:04:05 UTC)
+created         NN ago (2024-01-02 03:04:05 UTC)
 
 Security
 totp_enabled    false

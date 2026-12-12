@@ -59,7 +59,7 @@ activated                 true
 suspended                 false
 account_locked            false
 state                     ACTIVATED
-created                   2y ago (2024-01-02 03:04:05 UTC)
+created                   NN ago (2024-01-02 03:04:05 UTC)
 lastLogin                 not returned
 lines 1-22 of 36  j:down
 ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -94,7 +94,7 @@ activated                 true
 suspended                 false
 account_locked            false
 state                     ACTIVATED
-created                   2y ago (2024-01-02 03:04:05 UTC)
+created                   NN ago (2024-01-02 03:04:05 UTC)
 lastLogin                 not returned
 password_date             not returned
 

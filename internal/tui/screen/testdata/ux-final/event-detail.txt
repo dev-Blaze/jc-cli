@@ -6,7 +6,7 @@
 frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › sso_auth
-sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (NNNN ago)
 event_type    sso_auth
 id            evt1
 initiated_by  {
@@ -35,7 +35,7 @@ x:explain  y:copy JSON  ::palette  ctrl+o:back  H:home  f2:dashboard  F1:help
 frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › sso_auth
-sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (NNNN ago)
 event_type    sso_auth
 id            evt1
 initiated_by  {
@@ -70,7 +70,7 @@ x:explain  y:copy JSON  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  ct
 frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
 --- frame ---
 jc  ops  Acme Corp  us  Home › sso_auth
-sso_auth / XXXX-XX-XXTXX:XX:XXZ (954d ago)
+sso_auth / XXXX-XX-XXTXX:XX:XXZ (NNNN ago)
 event_type    sso_auth
 id            evt1
 initiated_by  {
