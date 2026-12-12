@@ -55,6 +55,29 @@ type recipeStartMsg struct{ stepIdx int }
 type recipeDoneMsg struct {
 	result *recipe.ExecutionResult
 	err    error
+	// secrets are the runtime captures a step used in a hidden slot. They reach
+	// the screen only through this message, so no command goroutine writes screen state.
+	secrets []string
+}
+
+// hiddenCaps collects captured values used in hidden slots during one run.
+type hiddenCaps struct {
+	mu   sync.Mutex
+	vals []string
+}
+
+func (h *hiddenCaps) add(v ...string) {
+	if h != nil && len(v) > 0 {
+		h.mu.Lock()
+		h.vals = append(h.vals, v...)
+		h.mu.Unlock()
+	}
+}
+
+func (h *hiddenCaps) list() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.vals...)
 }
 
 // recipeLineMsg is emitted by the pipe-draining Cmd with one raw progress line.
@@ -297,18 +320,28 @@ func (s *RecipeRunScreen) redactedVars() []string {
 }
 
 // mask hides every redacted variable inside display text: the value itself and
-// its JSON-escaped and URL-escaped forms, which tools echo back.
+// its JSON-escaped and URL-escaped forms, which tools echo back. One pass,
+// longest form first, so a short secret never edits an earlier replacement.
 func (s *RecipeRunScreen) mask(text string) string {
+	var forms []string
 	for _, v := range s.secretVals {
-		forms := []string{v, url.QueryEscape(v), url.PathEscape(v)}
+		if v == "" {
+			continue
+		}
+		forms = append(forms, v, url.QueryEscape(v), url.PathEscape(v))
 		if j, err := json.Marshal(v); err == nil && len(j) > 2 {
 			forms = append(forms, string(j[1:len(j)-1]))
 		}
-		for _, f := range forms {
-			text = strings.ReplaceAll(text, f, "[redacted]")
-		}
 	}
-	return text
+	if len(forms) == 0 {
+		return text
+	}
+	sort.SliceStable(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	pairs := make([]string, 0, 2*len(forms))
+	for _, f := range forms {
+		pairs = append(pairs, f, "[redacted]")
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
 }
 
 // openConfirm asks for the explicit confirmation. Only lowercase y confirms.
@@ -410,7 +443,8 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 	// (anything read past the \n) isn't discarded between Cmd invocations.
 	s.pipeReader = bufio.NewReader(s.pipeR)
 
-	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.stepDispatcher(start), s.pipeW, s.scope
+	hidden := &hiddenCaps{}
+	r, params, dispatcher, pipeW, scope := s.recipe, s.params, s.stepDispatcher(start, hidden), s.pipeW, s.scope
 	s.finished = make(chan struct{})
 	finished := s.finished
 	send := teaProgramSend // read once here: the goroutine must not race a later swap of the hook
@@ -419,7 +453,7 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 		defer release() // the lease ends with the executor, not with the screen
 		result, err := r.Execute(dispatcher, params, pipeW)
 		_ = pipeW.Close()
-		send(scope.Wrap(recipeDoneMsg{result: result, err: err}))
+		send(scope.Wrap(recipeDoneMsg{result: result, err: err, secrets: hidden.list()}))
 	}()
 
 	return tea.Batch(
@@ -432,14 +466,14 @@ func (s *RecipeRunScreen) begin(a session.Action) tea.Cmd {
 // guardDispatcher adapts a one-phase dispatcher; kept for tests and callers
 // that predate RecipeStepStarter.
 func (s *RecipeRunScreen) guardDispatcher(dispatch recipe.CommandDispatcher) recipe.CommandDispatcher {
-	return s.stepDispatcher(s.adapt(dispatch))
+	return s.stepDispatcher(s.adapt(dispatch), nil)
 }
 
 // stepDispatcher enforces the confirmed plan and session policy per step and
 // stops later steps once the run is stopped or its screen disposed. A step is
 // started with s.mu held, the same lock Dispose takes, so there is no window
 // between "not cancelled" and "started".
-func (s *RecipeRunScreen) stepDispatcher(start RecipeStepStarter) recipe.CommandDispatcher {
+func (s *RecipeRunScreen) stepDispatcher(start RecipeStepStarter, hidden *hiddenCaps) recipe.CommandDispatcher {
 	var cursorMu sync.Mutex
 	next := 0 // index of the next step the plan says will run
 	return func(args []string) (string, error) {
@@ -458,6 +492,7 @@ func (s *RecipeRunScreen) stepDispatcher(start RecipeStepStarter) recipe.Command
 		if err := spec.match(args); err != nil {
 			return "", err
 		}
+		hidden.add(spec.hiddenCaptures(args)...) // before start: the step's own output and errors are masked too
 		path, err := RecipeStepPolicy(s.session, args)
 		if err != nil {
 			return "", fmt.Errorf("recipe step blocked: %w", err)
@@ -580,6 +615,7 @@ func (s *RecipeRunScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case recipeDoneMsg:
 		s.done = true
 		s.result = msg.result
+		s.secretVals = append(s.secretVals, msg.secrets...)
 		if msg.err != nil {
 			s.err = msg.err.Error()
 		}

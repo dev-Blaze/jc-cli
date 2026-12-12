@@ -218,6 +218,26 @@ func (sp recipeStepSpec) match(args []string) error {
 	return nil
 }
 
+// hiddenCaptures returns the runtime values of captured slots the plan review
+// does not show (the redactor hides them), so display can mask them wherever
+// they are echoed. Call it only after match succeeded.
+func (sp recipeStepSpec) hiddenCaptures(args []string) []string {
+	shown := redactedTokens(sp.toks)
+	var out []string
+	for i, tok := range sp.toks {
+		loc := capSentinelRe.FindStringSubmatchIndex(tok)
+		if loc == nil || i >= len(args) {
+			continue
+		}
+		name := tok[loc[2]:loc[3]]
+		if strings.Contains(hideURLSecrets(shown[i]), "{"+name+"}") {
+			continue
+		}
+		out = append(out, args[i][loc[0]:len(args[i])-(len(tok)-loc[1])])
+	}
+	return out
+}
+
 // unsafeCaptured reports a captured value that is not plain visible text:
 // control, format (bidi, zero-width), line and paragraph separator characters.
 func unsafeCaptured(val string) bool {
