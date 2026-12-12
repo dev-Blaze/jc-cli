@@ -119,25 +119,33 @@ jc tui
 
 | Key | Action |
 |-----|--------|
-| `j` / `k` | Move down / up |
+| `F1` (or `?`) | Help for the current screen: the keys that work right now |
+| `j` / `k`, arrows | Move down / up |
 | `Enter` | Open selected item |
-| `Esc` | Go back |
-| `/` | Filter or search |
-| `s` / `S` | Cycle sort field / toggle direction |
+| `ctrl+o` / `H` | Back / Home (`Esc` closes or cancels what is in front of you) |
+| `/` | Filter or search (`~text` searches, `field:op:value` filters) |
+| `s` | Cycle sort field / direction |
 | `a` | Toggle all fields |
-| `c` | Copy ID to clipboard |
-| `e` | Export (then `j`=JSON clipboard, `c`=CSV file, `J`=JSON file) |
+| `y` / `Y` | Copy ID / copy the equivalent `jc` command |
+| `ctrl+e` | Export (then `j`=JSON clipboard, `c`=CSV file, `J`=JSON file) |
 | `r` | Refresh |
 | `n` | Create new resource (list screen) |
-| `d` | Delete resource (detail screen) |
-| `E` | Edit resource (detail screen) |
-| `d` | Open dashboard (home screen) |
-| `b` | Toggle bookmark |
+| `e` | Edit resource (detail screen) |
+| `D` | Delete (detail screen); you type the name, then confirm. On Associations it removes the link |
+| `space` / `V` / `A` | Mark rows / mark a range / batch actions on the marks (list screen) |
+| `F2` | Dashboard (`,` for its settings) |
+| `:` or `ctrl+k` | Command palette: jump to any area, `@name` finds an object |
+| `P` | Switch profile for this session only |
+| `b` | Pin the area, object or query |
 | `Tab` | Switch to associations (detail screen) |
-| `Ctrl+S` | Save form (create/edit screen) |
-| `x` | AI explanation (event detail) |
-| `?` | Help overlay |
+| `Ctrl+S` | Review and save form (create/edit screen) |
+| `x` / `y` | AI explanation / copy JSON (event detail) |
 | `q` | Quit |
+
+Old keys: `d` delete is now `D`, `E` is `e`, export `e` is `ctrl+e`, `c` copy ID is `y`,
+Home `d` is `F2`, Dashboard `c` is `,`. The old `c`, `E` and Home `d` keep working for one
+release with a flash. The full table and the read-only/organization rules are in the README
+("Interactive TUI") and CHANGELOG.md.
 
 ### AI Features
 
