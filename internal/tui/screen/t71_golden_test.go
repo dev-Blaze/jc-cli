@@ -110,8 +110,11 @@ func t71Build(o t71Opts) func(t *testing.T, e *uxEnv, w, h int) *uxbRig {
 	}
 }
 
+// t71Class mirrors internal/cmd/classifications.go for the paths the goldens
+// reach (screen cannot import cmd); TestT71ClassMirrorsManifest pins the
+// entries that differ from the default.
 func t71Class(p string) (string, bool) {
-	if strings.HasSuffix(p, " create") || strings.HasSuffix(p, " update") {
+	if strings.HasSuffix(p, " create") || strings.HasSuffix(p, " update") || strings.HasSuffix(p, " create-policy") {
 		return "mutating", true
 	}
 	return "destructive", true
@@ -257,7 +260,7 @@ func t71States() []t71State {
 				p, _ := uxAppleBuild(t)
 				return NewAppleMDMPayloadsFormScreen(p)
 			}})},
-		{Name: "windows-oma-plan", Note: "Windows OMA-URI policy: the plan and its target before any write", Want: []string{"destructive", "Command"}, // creation is mutating; see assertion below
+		{Name: "windows-oma-plan", Note: "Windows OMA-URI policy: the plan and its target before any write", Want: []string{"create-policy (mutating)", "Command"},
 			Build: t71Build(t71Opts{Org: "Acme Corp", Mk: func(t *testing.T, e *uxEnv) tui.Screen {
 				d := &windowsMDMDraft{}
 				d.add(uxCSPSettings()[0])
@@ -578,3 +581,23 @@ func TestT71BeforeWitnessesAreHistory(t *testing.T) {
 }
 
 var _ = tea.KeyMsg{}
+
+// TestT71ClassMirrorsManifest keeps the fixture's lookup honest: creating a
+// Windows policy is mutating in production, so its plan has no typed phrase.
+func TestT71ClassMirrorsManifest(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "cmd", "classifications.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"jc windows-mdm oma-uri create-policy", "jc users create", "jc users update"} {
+		if !regexp.MustCompile(`"` + path + `":\s+ClassMutating`).Match(src) {
+			t.Errorf("%q is no longer ClassMutating in classifications.go; update t71Class", path)
+		}
+		if c, _ := t71Class(path); c != "mutating" {
+			t.Errorf("t71Class(%q) = %q", path, c)
+		}
+	}
+	if !regexp.MustCompile(`"jc users delete":\s+ClassDestructive`).Match(src) {
+		t.Error("jc users delete is no longer ClassDestructive")
+	}
+}

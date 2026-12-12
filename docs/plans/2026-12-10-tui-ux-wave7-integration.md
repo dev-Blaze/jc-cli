@@ -45,8 +45,9 @@ Fixed here: Apple form window, Home filter width, mono/colour layout divergence 
 ASCII-mode chrome glyphs on every unmigrated literal and Lip Gloss border, plan targets with spaces.
 
 Recorded, not changed (outside T-7.1's brief or a design decision for the owner; see handoffs):
-the typed-name prompt shows the phrase and the typed *length*, not the typed text; creating a
-Windows OMA-URI policy is classed destructive so it asks for a typed phrase; the footer of a
+the typed-name prompt shows the phrase and the typed *length*, not the typed text (fixed in T-7.4, R7 B1); creating a
+Windows OMA-URI policy is classed destructive so it asks for a typed phrase (wrong: a fixture
+artifact, production classes `create-policy` mutating; corrected in T-7.4, R7 N1); the footer of a
 403 list still lists `n:new`; the footer under an open help modal is empty by design.
 
 ## Not covered (explicit)
@@ -76,6 +77,8 @@ Windows OMA-URI policy is classed destructive so it asks for a typed phrase; the
 2. **R7.** Inspect `detail-delete-partial`, `detail-delete-full` (typed text not echoed, only its
    length: `component/confirm.go:133`) and decide whether echoing the sanitized input is wanted.
    Check `windows-oma-plan` (destructive class for a create) against `classifications.go` intent.
+   Resolved in T-7.4: the typed text is echoed (B1), and the OMA plan is `mutating` as in
+   `classifications.go` (N1; the "destructive create" was the golden fixture's own lookup).
 3. **cmd owner (R6 N5-N7, untouched, `internal/cmd/tui*.go`).** Only `--region`/`--api-key` survive
    the per-session `NewRootCmd()` rebind (`--debug`, `--no-cache` are lost after the first build);
    the window title is not reset on exit; `Gate.Pause(3s)` blocks the event loop during a switch;

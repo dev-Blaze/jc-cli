@@ -50,7 +50,10 @@ Deleting a state deletes its file; a golden with no state fails the test.
 
 - `detail-delete-*`: the typed-name prompt shows the phrase to type and the
   number of characters typed, not the typed text itself.
-- `windows-oma-plan`: creating an OMA-URI policy is classed destructive, so its
-  plan asks for the typed target phrase.
+- `windows-oma-plan`: creating an OMA-URI policy is `mutating` in production
+  (`classifications.go`), so its plan shows `create-policy (mutating)`, no
+  WARNING and no typed phrase; confirmation is `y`. An earlier version of the
+  fixture's lookup classed it destructive; that was a fixture artifact
+  (`TestT71ClassMirrorsManifest` now guards the lookup).
 - `help-over-list`: the footer under an open help modal is empty by design; the
   modal's own last line names its keys.
