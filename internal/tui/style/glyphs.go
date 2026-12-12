@@ -38,9 +38,14 @@ func SetASCII(v bool) { ascii.Store(v) }
 func SetPlain(v bool) { plain.Store(v) }
 func Plain() bool     { return plain.Load() }
 
+// ASCII reports whether the terminal uses ASCII decorations.
+func ASCII() bool {
+	return Plain() || ascii.Load() || os.Getenv("TERM") == "linux" || os.Getenv("JC_TUI_ASCII") == "1"
+}
+
 // Glyphs returns the set for this terminal. Plain mode always uses ASCII.
 func Glyphs() GlyphSet {
-	if Plain() || ascii.Load() || os.Getenv("TERM") == "linux" || os.Getenv("JC_TUI_ASCII") == "1" {
+	if ASCII() {
 		return GlyphSet{">", ">", "#", ".", "o", "left/right", ".:-=+*#@", spinner.Line, "...", "|", "-", "->"}
 	}
 	return GlyphSet{"▸", "▌", "█", "░", "◉", "←→", "▁▂▃▄▅▆▇█", spinner.Dot, "…", "·", "—", "→"}

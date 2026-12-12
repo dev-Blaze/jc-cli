@@ -10,7 +10,7 @@ import (
 func TestRoutingRealRecipeCompletionWhileCovered(t *testing.T) {
 	run := NewRecipeRunScreen(&recipe.Recipe{Name: "test"}, nil, false)
 	app := tui.NewApp(run)
-	app.Update(tui.PushScreenMsg{Screen: NewHelpScreen()})
+	app.Update(tui.PushScreenMsg{Screen: NewSubMenuScreen("Cover", nil)})
 	app.Update(run.scope.Wrap(recipeDoneMsg{result: &recipe.ExecutionResult{}}))
 	if !run.done {
 		t.Fatal("completion not delivered to covered recipe")

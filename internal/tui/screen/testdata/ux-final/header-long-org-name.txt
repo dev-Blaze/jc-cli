@@ -1,0 +1,114 @@
+# state: header-long-org-name
+# witnesses: A long verified organization name with CJK and punctuation
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Northwind Traders International Holdings (EMEA) — Shared Services & Ent
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations
+══════  ────────────
+Identity
+username        user01
+email           user01@example.com
+firstname       First01
+lastname        Last01
+department      Engineering
+description     Fixture user number 1
+
+Status
+activated       true
+suspended       false
+account_locked  false
+state           ACTIVATED
+created         NN ago (2024-01-02 03:04:05 UTC)
+
+Security
+lines 1-16 of 21  j:down
+────────────────────────────────────────────────────────────────────────────────
+tab:associations  e:edit  D:delete  y:copy id  i:insights  ::palette  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 28/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Northwind Traders International Holdings (EMEA) — Shared Services & Enterprise Directory Op
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations
+══════  ────────────
+Identity
+username        user01
+email           user01@example.com
+firstname       First01
+lastname        Last01
+department      Engineering
+description     Fixture user number 1
+
+Status
+activated       true
+suspended       false
+account_locked  false
+state           ACTIVATED
+created         NN ago (2024-01-02 03:04:05 UTC)
+
+Security
+totp_enabled    false
+mfa             {
+                  "configured": false,
+                  "exclusion": false
+                }
+────────────────────────────────────────────────────────────────────────────────────────────────────
+tab:associations  e:edit  D:delete  y:copy id  i:insights  ::palette  ctrl+o:back  H:home  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 28/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Northwind Traders International Holdings (EMEA) — Shared Services & Enterprise Directory Operations  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations
+══════  ────────────
+Identity
+username        user01
+email           user01@example.com
+firstname       First01
+lastname        Last01
+department      Engineering
+description     Fixture user number 1
+
+Status
+activated       true
+suspended       false
+account_locked  false
+state           ACTIVATED
+created         NN ago (2024-01-02 03:04:05 UTC)
+
+Security
+totp_enabled    false
+mfa             {
+                  "configured": false,
+                  "exclusion": false
+                }
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+tab:associations  e:edit  D:delete  y:copy id  i:insights  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  b:pin  ctrl+e:export  Y:copy CLI  r:refresh  a:all fields  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #c3b5fd #f9fafb
+    bg: -
+    attrs: bold underline
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180 #6d28d9
+    bg: -
+    attrs: bold underline
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers/5f1b2c3d4e5f6a7b8c000001

@@ -175,6 +175,7 @@ type guardRig struct {
 	edit       func() // change the reviewed subject after the plan was shown
 	cancel     func() // dismiss the plan
 	keys       func() // unrelated keys that must never write
+	copyCLI    func() // presses Y (copy CLI) with the plan open; it must never confirm
 	confirm    func() tea.Cmd
 	run        func(tea.Cmd) // execute whatever confirm returned
 	writes     func() int
@@ -251,8 +252,9 @@ func guardStrayKeys(m tea.Model) {
 func screenRig(m tea.Model, spy *guardSpy, want int, setSession func(*session.Session)) *guardRig {
 	return &guardRig{
 		setSession: setSession, want: want, writes: spy.count,
-		keys: func() { guardStrayKeys(m) },
-		run:  func(c tea.Cmd) { drive(m, c) },
+		keys:    func() { guardStrayKeys(m) },
+		copyCLI: func() { execCmd(guardFire(m, "Y"), guardStrayWait) },
+		run:     func(c tea.Cmd) { drive(m, c) },
 	}
 }
 
@@ -609,6 +611,16 @@ func TestWriteGuardMatrix(t *testing.T) {
 			r.keys()
 			call(r.plan)
 			r.keys()
+		}},
+		// Y is "copy CLI" everywhere and y is "confirm" only inside a modal: with a
+		// plan on screen, Y must write nothing (R6 test hygiene).
+		{"Y never confirms", good, zero, func(t *testing.T, r *guardRig) {
+			uxSwap(t, &clipboardWriteFunc, func(string) error { return nil })
+			call(r.arm)
+			call(r.plan)
+			if r.copyCLI != nil {
+				r.copyCLI()
+			}
 		}},
 		{"replay of used token", good, wantN, func(t *testing.T, r *guardRig) {
 			call(r.arm)

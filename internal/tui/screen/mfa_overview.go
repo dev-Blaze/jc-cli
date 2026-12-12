@@ -73,7 +73,7 @@ func NewMFAOverviewScreen() *MFAOverviewScreen {
 	sp := spinner.New()
 	sp.Spinner = style.PlainSpinner(style.Glyphs().Spinner)
 	sp.Style = style.Spinner
-	return &MFAOverviewScreen{spinner: sp, loading: true, fetcher: fetch.NewFetcher()}
+	return &MFAOverviewScreen{spinner: sp, loading: true, fetcher: fetch.NewDetachedFetcher()}
 }
 
 // SetFetcher injects a fetcher (tests).

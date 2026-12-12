@@ -257,9 +257,6 @@ func (s *AppleMDMPayloadsFormScreen) SetSession(v *session.Session) {
 	s.review.close()
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPayloadsFormScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // signature is the form's editable state as one string, for Dirty.
 func (s *AppleMDMPayloadsFormScreen) signature() string {
 	var b strings.Builder
@@ -862,7 +859,9 @@ func (s *AppleMDMPayloadsFormScreen) viewEdit(w int) string {
 		if focused {
 			focus = len(lines)
 		}
-		lines = append(lines, l)
+		// A section header renders as two lines (title and rule); the window
+		// budgets lines, not entries.
+		lines = append(lines, strings.Split(l, "\n")...)
 	}
 	add(mdmFocusMarker(s.focusIdx == 0)+cellTrunc("Policy name: "+s.nameInput.View(), w-2), s.focusIdx == 0)
 	add("", false)

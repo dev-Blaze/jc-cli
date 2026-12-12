@@ -144,7 +144,6 @@ func uxIsolate(t *testing.T) {
 func newUXApp(t *testing.T, w, h int) *uxApp {
 	uxIsolate(t)
 	app := tui.NewApp(uxAppHome{})
-	app.NewHelpScreen = func() tui.Screen { return screen.NewHelpScreen() }
 	a := &uxApp{t: t, app: app, net: &uxAppNet{t: t}, w: w, h: h}
 	// A timer command cannot be cancelled; wait so none outlives the test.
 	t.Cleanup(a.timers.Wait)

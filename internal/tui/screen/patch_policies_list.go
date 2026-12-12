@@ -206,9 +206,6 @@ func (s *PatchPoliciesListScreen) ready() bool { return s.loaded && s.loadErr ==
 // TextInputActive is true while the filter has focus.
 func (s *PatchPoliciesListScreen) TextInputActive() bool { return s.ready() && s.list.Filtering() }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *PatchPoliciesListScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // Bindings are the keys of the current state: loading and the empty or failed
 // tenant offer only what works there.
 func (s *PatchPoliciesListScreen) Bindings() []binding.Binding {
@@ -350,9 +347,6 @@ func (s *PatchPolicyDetailScreen) Bindings() []binding.Binding {
 	}
 	return append(s.pager.bindings(), bs...)
 }
-
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *PatchPolicyDetailScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 func (s *PatchPolicyDetailScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {

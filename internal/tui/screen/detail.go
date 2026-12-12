@@ -136,7 +136,7 @@ func NewDetailScreen(entry tui.ResourceEntry, id, name string) *DetailScreen {
 		name:         name,
 		spinner:      s,
 		viewport:     viewport.New(0, 0),
-		fetcher:      fetch.NewFetcher(),
+		fetcher:      fetch.NewDetachedFetcher(),
 		now:          time.Now,
 		assocTargets: targets,
 		assocData:    make(map[string][]json.RawMessage),
@@ -850,9 +850,6 @@ func (d *DetailScreen) handleAssocKeys(msg tea.KeyMsg) tea.Cmd {
 	}
 	return nil
 }
-
-// HelpKeys is the footer projection of Bindings ("key:action" pairs).
-func (d *DetailScreen) HelpKeys() string { return hints(d.Bindings()) }
 
 // adTranslationRulesEntry synthesizes the list entry for one AD instance's
 // translation rules. The endpoint is parameterized by the parent's ID, which

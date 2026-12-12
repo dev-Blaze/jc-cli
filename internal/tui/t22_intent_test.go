@@ -31,7 +31,6 @@ func TestRoutingCoveredKeyIntentDropped(t *testing.T) {
 }
 func TestRoutingCoveredHelpIntentDropped(t *testing.T) {
 	a := NewApp(&routingScreen{name: "root"})
-	a.NewHelpScreen = func() Screen { return &routingScreen{name: "help"} }
 	cmd := routeUpdate(a, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
 	routeUpdate(a, PushScreenMsg{Screen: &routingScreen{name: "cover"}})
 	routeUpdate(a, cmd())
@@ -42,7 +41,6 @@ func TestRoutingCoveredHelpIntentDropped(t *testing.T) {
 
 func TestRoutingHelpUsesIdentityNotTitle(t *testing.T) {
 	a := NewApp(&routingScreen{name: "Help"})
-	a.NewHelpScreen = func() Screen { return &routingScreen{name: "Reference"} }
 	routeDrain(a, routeUpdate(a, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")}))
 	if a.nav.Depth() != 2 {
 		t.Fatal("screen named Help was mistaken for help")

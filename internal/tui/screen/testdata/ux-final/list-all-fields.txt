@@ -1,0 +1,138 @@
+# state: list-all-fields
+# witnesses: All-fields toggle: columns scroll horizontally, first column stays
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  60 · updated just now
+  _id         username +  email +     firstna~ +  lastname +  displayna~  depa~
+───────────────────────────────────────────────────────────────────────────────
+▌ 5f1b2c3d4~  user01      user01@ex~  First01     Last01                  Engi~#
+  5f1b2c3d4~  user02      user02@ex~  First02     Last02                  Engi~.
+  5f1b2c3d4~  user03      a.very.lo~  李小龍      Bruce🥋                 Engi~.
+  5f1b2c3d4~  user04      user04@ex~  First04     Last04                  Engi~.
+  5f1b2c3d4~  user05      user05@ex~  First05     Last05                  Engi~.
+  5f1b2c3d4~  user06      user06@ex~  First06     Last06                  Engi~.
+  5f1b2c3d4~  user07      user07@ex~  First07     Last07                  Engi~.
+  5f1b2c3d4~  user08      user08@ex~  First08     Last08                  Engi~.
+  5f1b2c3d4~  user09      user09@ex~  First09     Last09                  Engi~.
+  5f1b2c3d4~  user10      user10@ex~  First10     Last10                  Engi~.
+  5f1b2c3d4~  user11      user11@ex~  First11     Last11                  Engi~.
+  5f1b2c3d4~  user12      user12@ex~  First12     Last12                  Engi~.
+  5f1b2c3d4~  user13      user13@ex~  First13     Last13                  Engi~.
+  5f1b2c3d4~  user14      user14@ex~  First14     Last14                  Engi~.
+  5f1b2c3d4~  user15      user15@ex~  First15     Last15                  Engi~.
+  5f1b2c3d4~  user16      user16@ex~  First16     Last16                  Engi~.
+  5f1b2c3d4~  user17      user17@ex~  First17     Last17                  Engi~.
+7 of 27 columns shown  l:cols
+────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  n:new  s:sort  space:mark  V:mark range  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  60 · updated just now
+  _id         username +  email +     firstna~ +  lastname +  displayna~  department  jobTitle    ~
+───────────────────────────────────────────────────────────────────────────────────────────────────
+▌ 5f1b2c3d4~  user01      user01@ex~  First01     Last01                  Engineeri~              ~#
+  5f1b2c3d4~  user02      user02@ex~  First02     Last02                  Engineeri~              ~.
+  5f1b2c3d4~  user03      a.very.lo~  李小龍      Bruce🥋                 Engineeri~              ~.
+  5f1b2c3d4~  user04      user04@ex~  First04     Last04                  Engineeri~              ~.
+  5f1b2c3d4~  user05      user05@ex~  First05     Last05                  Engineeri~              ~.
+  5f1b2c3d4~  user06      user06@ex~  First06     Last06                  Engineeri~              ~.
+  5f1b2c3d4~  user07      user07@ex~  First07     Last07                  Engineeri~              ~.
+  5f1b2c3d4~  user08      user08@ex~  First08     Last08                  Engineeri~              ~.
+  5f1b2c3d4~  user09      user09@ex~  First09     Last09                  Engineeri~              ~.
+  5f1b2c3d4~  user10      user10@ex~  First10     Last10                  Engineeri~              ~.
+  5f1b2c3d4~  user11      user11@ex~  First11     Last11                  Engineeri~              ~.
+  5f1b2c3d4~  user12      user12@ex~  First12     Last12                  Engineeri~              ~.
+  5f1b2c3d4~  user13      user13@ex~  First13     Last13                  Engineeri~              ~.
+  5f1b2c3d4~  user14      user14@ex~  First14     Last14                  Engineeri~              ~.
+  5f1b2c3d4~  user15      user15@ex~  First15     Last15                  Engineeri~              ~.
+  5f1b2c3d4~  user16      user16@ex~  First16     Last16                  Engineeri~              ~.
+  5f1b2c3d4~  user17      user17@ex~  First17     Last17                  Engineeri~              ~.
+  5f1b2c3d4~  user18      user18@ex~  First18     Last18                  Engineeri~              ~.
+  5f1b2c3d4~  user19      user19@ex~  First19     Last19                  Engineeri~              ~.
+  5f1b2c3d4~  user20      user20@ex~  First20     Last20                  Engineeri~              ~.
+  5f1b2c3d4~  user21      user21@ex~  First21     Last21                  Engineeri~              ~.
+  5f1b2c3d4~  user22      user22@ex~  First22     Last22                  Engineeri~              ~.
+  5f1b2c3d4~  user23      user23@ex~  First23     Last23                  Engineeri~              ~.
+9 of 27 columns shown  l:cols
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  n:new  s:sort  space:mark  V:mark range  y:copy id  l:cols  ::palette  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users
+Users  60 · updated just now
+  _id             username +  email +         firstname +  lastname +  displayname    department    jobTitle    activated +  suspended +  account_locked  totp_enabled    enable_user_p~  password_date
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ 5f1b2c3d4e5f6~  user01      user01@exampl~  First01      Last01                     Engineering               true         false        false           false                                        #
+  5f1b2c3d4e5f6~  user02      user02@exampl~  First02      Last02                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user03      a.very.long.m~  李小龍       Bruce🥋                    Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user04      user04@exampl~  First04      Last04                     Engineering               false        false        false           true                                         .
+  5f1b2c3d4e5f6~  user05      user05@exampl~  First05      Last05                     Engineering               true         true         true            false                                        .
+  5f1b2c3d4e5f6~  user06      user06@exampl~  First06      Last06                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user07      user07@exampl~  First07      Last07                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user08      user08@exampl~  First08      Last08                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user09      user09@exampl~  First09      Last09                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user10      user10@exampl~  First10      Last10                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user11      user11@exampl~  First11      Last11                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user12      user12@exampl~  First12      Last12                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user13      user13@exampl~  First13      Last13                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user14      user14@exampl~  First14      Last14                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user15      user15@exampl~  First15      Last15                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user16      user16@exampl~  First16      Last16                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user17      user17@exampl~  First17      Last17                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user18      user18@exampl~  First18      Last18                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user19      user19@exampl~  First19      Last19                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user20      user20@exampl~  First20      Last20                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user21      user21@exampl~  First21      Last21                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user22      user22@exampl~  First22      Last22                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user23      user23@exampl~  First23      Last23                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user24      user24@exampl~  First24      Last24                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user25      user25@exampl~  First25      Last25                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user26      user26@exampl~  First26      Last26                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user27      user27@exampl~  First27      Last27                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user28      user28@exampl~  First28      Last28                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user29      user29@exampl~  First29      Last29                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user30      user30@exampl~  First30      Last30                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user31      user31@exampl~  First31      Last31                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user32      user32@exampl~  First32      Last32                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user33      user33@exampl~  First33      Last33                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user34      user34@exampl~  First34      Last34                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user35      user35@exampl~  First35      Last35                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user36      user36@exampl~  First36      Last36                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user37      user37@exampl~  First37      Last37                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user38      user38@exampl~  First38      Last38                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user39      user39@exampl~  First39      Last39                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user40      user40@exampl~  First40      Last40                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user41      user41@exampl~  First41      Last41                     Engineering               true         false        false           false                                        .
+  5f1b2c3d4e5f6~  user42      user42@exampl~  First42      Last42                     Engineering               true         false        false           true                                         .
+  5f1b2c3d4e5f6~  user43      user43@exampl~  First43      Last43                     Engineering               true         false        false           false                                        .
+14 of 27 columns shown  l:cols
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  n:new  s:sort  space:mark  V:mark range  y:copy id  l:cols  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  ctrl+e:export  Y:copy CLI  r:refresh  a:all fields  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f9fafb
+    bg: #4c1d95
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180
+    bg: #ddd6fe
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers

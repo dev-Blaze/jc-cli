@@ -33,9 +33,6 @@ func (s *AppleMDMMultiPayloadGuardScreen) Title() string {
 	return "Multi-payload profile: " + safe(s.decoded.PolicyName)
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMMultiPayloadGuardScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *AppleMDMMultiPayloadGuardScreen) Init() tea.Cmd { return nil }
 
 // Bindings: read and leave. Nothing here can write.

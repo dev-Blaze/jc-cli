@@ -1,0 +1,138 @@
+# state: help-over-list
+# witnesses: F1 over a list: contextual groups first, then the shell's
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users › Help
+                               Keyboard Shortcuts
+                                    Navigate
+                                   enter  open
+                                    /  filter
+
+                                    Actions
+                                     s  sort
+                                      n  new
+                                   space  mark
+                                  V  mark range
+                                    y  copy id
+                                   Y  copy CLI
+                                  ctrl+e  export
+                                    r  refresh
+                                  a  all fields
+                                     l  cols
+
+                                     Global
+                                     F1  help
+                          Esc: close  Up/Down: scroll
+
+────────────────────────────────────────────────────────────────────────────────
+
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users › Help
+
+
+
+                                         Keyboard Shortcuts
+                                              Navigate
+                                             enter  open
+                                              /  filter
+
+                                              Actions
+                                               s  sort
+                                                n  new
+                                             space  mark
+                                            V  mark range
+                                              y  copy id
+                                             Y  copy CLI
+                                            ctrl+e  export
+                                              r  refresh
+                                            a  all fields
+
+                                               Global
+                                               F1  help
+                                               q  quit
+                                    Esc: close  Up/Down: scroll
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Users › Help
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                           Keyboard Shortcuts
+                                                                                                Navigate
+                                                                                               enter  open
+                                                                                                /  filter
+
+                                                                                                Actions
+                                                                                                 s  sort
+                                                                                                  n  new
+                                                                                               space  mark
+                                                                                              V  mark range
+                                                                                                y  copy id
+                                                                                               Y  copy CLI
+                                                                                              ctrl+e  export
+                                                                                                r  refresh
+                                                                                              a  all fields
+
+                                                                                                 Global
+                                                                                                 F1  help
+                                                                                                 q  quit
+                                                                                      Esc: close  Up/Down: scroll
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #6b7180 #9ca3af #a78bfa
+    bg: -
+    attrs: bold
+  light:
+    fg: #4b5563 #5b20b6 #6b7180
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers

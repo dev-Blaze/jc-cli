@@ -2,29 +2,6 @@ package tui
 
 import "github.com/charmbracelet/bubbles/key"
 
-// Legacy maps remain unchanged until their screen callers migrate to bindings.
-// GlobalKeys are available on all screens.
-type GlobalKeys struct {
-	Quit key.Binding
-	Back key.Binding
-	Help key.Binding
-}
-
-var GlobalKeyMap = GlobalKeys{
-	Quit: key.NewBinding(
-		key.WithKeys("q", "ctrl+c"),
-		key.WithHelp("q", "quit"),
-	),
-	Back: key.NewBinding(
-		key.WithKeys("esc"),
-		key.WithHelp("esc", "back"),
-	),
-	Help: key.NewBinding(
-		key.WithKeys("?"),
-		key.WithHelp("?", "help"),
-	),
-}
-
 // NavigationKeys are used on screens with selectable lists.
 type NavigationKeys struct {
 	Up     key.Binding
@@ -57,15 +34,9 @@ var NavKeyMap = NavigationKeys{
 	),
 }
 
-// ListKeys are for the list screen.
+// ListKeys are the list keys still read outside a binding table: Home's filter.
 type ListKeys struct {
-	Filter    key.Binding
-	Sort      key.Binding
-	SortDir   key.Binding
-	Refresh   key.Binding
-	AllFields key.Binding
-	Copy      key.Binding
-	Export    key.Binding
+	Filter key.Binding
 }
 
 var ListKeyMap = ListKeys{
@@ -73,43 +44,9 @@ var ListKeyMap = ListKeys{
 		key.WithKeys("/"),
 		key.WithHelp("/", "filter"),
 	),
-	Sort: key.NewBinding(
-		key.WithKeys("s"),
-		key.WithHelp("s", "sort"),
-	),
-	SortDir: key.NewBinding(
-		key.WithKeys("S"),
-		key.WithHelp("S", "sort dir"),
-	),
-	Refresh: key.NewBinding(
-		key.WithKeys("r"),
-		key.WithHelp("r", "refresh"),
-	),
-	AllFields: key.NewBinding(
-		key.WithKeys("a"),
-		key.WithHelp("a", "all fields"),
-	),
-	Copy: key.NewBinding(
-		key.WithKeys("c"),
-		key.WithHelp("c", "copy id"),
-	),
-	Export: key.NewBinding(
-		key.WithKeys("e"),
-		key.WithHelp("e", "export"),
-	),
 }
 
-// DetailKeys are for the detail screen.
-type DetailKeys struct {
-	Tab       key.Binding
-	AllFields key.Binding
-	Refresh   key.Binding
-	Copy      key.Binding
-	Export    key.Binding
-}
-
-// ContractKeyMap is the key contract for migrated screens. Legacy maps above
-// and below remain available for screens that have not yet migrated.
+// ContractKeyMap is the key contract: dispatch and help both read these bindings.
 var ContractKeyMap = struct {
 	Back, Home, Help, Dashboard, Delete, RemoveLink, Edit, Export, CopyID, CopyEvent, CopyCLI, Settings, Left, Right, EventExplain key.Binding
 }{
@@ -143,27 +80,4 @@ var KeyMigrationAliases = []KeyAlias{
 	{"d", "f2", "home", "Dashboard moved to F2", false},
 	{"c", ",", "dashboard", "Settings moved to ,", false},
 	{"d", "D", "delete", "Delete moved to D", true},
-}
-
-var DetailKeyMap = DetailKeys{
-	Tab: key.NewBinding(
-		key.WithKeys("tab"),
-		key.WithHelp("tab", "associations"),
-	),
-	AllFields: key.NewBinding(
-		key.WithKeys("a"),
-		key.WithHelp("a", "all fields"),
-	),
-	Refresh: key.NewBinding(
-		key.WithKeys("r"),
-		key.WithHelp("r", "refresh"),
-	),
-	Copy: key.NewBinding(
-		key.WithKeys("c"),
-		key.WithHelp("c", "copy id"),
-	),
-	Export: key.NewBinding(
-		key.WithKeys("e"),
-		key.WithHelp("e", "export"),
-	),
 }

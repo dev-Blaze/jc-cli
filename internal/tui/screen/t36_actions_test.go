@@ -129,8 +129,8 @@ func TestT36CopyCLI(t *testing.T) {
 	nx := tui.ResourceEntry{Key: "directories", DisplayName: "Directories", Schema: schema.ResourceSchema{Verbs: []string{"list"}}}
 	s := NewDetailScreen(nx, "x", "x")
 	s.data = []byte(`{"id":"x"}`)
-	if strings.Contains(s.HelpKeys(), "Y:") {
-		t.Fatalf("Y advertised for a view with no CLI equivalent: %q", s.HelpKeys())
+	if strings.Contains(hints(s.Bindings()), "Y:") {
+		t.Fatalf("Y advertised for a view with no CLI equivalent: %q", hints(s.Bindings()))
 	}
 	m := t36Mount(e, NewHomeScreen(nil), 120, 30, t36WritableSession())
 	m.Send(tui.PushScreenMsg{Screen: s})

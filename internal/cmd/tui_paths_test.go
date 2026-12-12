@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/binding"
 	tuifetch "github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/screen"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/session"
@@ -32,11 +33,11 @@ func TestR2AllowlistVsRegistry(t *testing.T) {
 			hint := ""
 			switch v {
 			case "create":
-				hint = list.HelpKeys()
+				hint = footerHints(list.Bindings())
 			case "update":
-				hint = detail.HelpKeys()
+				hint = footerHints(detail.Bindings())
 			case "delete":
-				hint = detail.HelpKeys()
+				hint = footerHints(detail.Bindings())
 			}
 			marker := map[string]string{"create": "n:new", "update": "e:edit", "delete": "D:delete"}[v]
 			available := ok && (class == "mutating" || class == "destructive")
@@ -61,4 +62,16 @@ func TestR2AllowlistVsRegistry(t *testing.T) {
 	sort.Strings(allowed)
 	t.Logf("authorizable %d: %v", len(allowed), allowed)
 	t.Logf("hidden %d: %v", len(hidden), hidden)
+}
+
+// footerHints renders a screen's advertised bindings as "key:action" pairs, the
+// text its footer shows.
+func footerHints(bs []binding.Binding) string {
+	var out []string
+	for _, k := range tui.BindingMap(bs).ShortHelp() {
+		if h := k.Help(); h.Key != "" && h.Desc != "" {
+			out = append(out, h.Key+":"+h.Desc)
+		}
+	}
+	return strings.Join(out, "  ")
 }

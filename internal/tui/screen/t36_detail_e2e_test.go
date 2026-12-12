@@ -156,21 +156,21 @@ func TestT36DetailBindingsByTabAndMode(t *testing.T) {
 		return false
 	}
 	if !has("D", "delete") || !has("e", "edit") {
-		t.Fatalf("fields tab lacks D/e: %s", detail.HelpKeys())
+		t.Fatalf("fields tab lacks D/e: %s", hints(detail.Bindings()))
 	}
 	d.Key("tab")
 	d.Settle()
 	if has("D", "delete") || has("D", "remove link") || !has("h/l", "target type") {
-		t.Fatalf("associations tab wrong: %s", detail.HelpKeys())
+		t.Fatalf("associations tab wrong: %s", hints(detail.Bindings()))
 	}
 	d.Key("tab")
 	d.Key("D")
 	// Enter has nothing to check until a character is typed.
 	if has("D", "delete") || has("enter", "check name") || !has("esc", "cancel") {
-		t.Fatalf("typed-name prompt wrong: %s", detail.HelpKeys())
+		t.Fatalf("typed-name prompt wrong: %s", hints(detail.Bindings()))
 	}
 	d.Key("x")
 	if !has("enter", "check name") || !has("esc", "cancel") {
-		t.Fatalf("typed-name prompt with input wrong: %s", detail.HelpKeys())
+		t.Fatalf("typed-name prompt with input wrong: %s", hints(detail.Bindings()))
 	}
 }

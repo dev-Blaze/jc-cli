@@ -1,0 +1,53 @@
+# state: recipe-list
+# witnesses: Recipes with a long description cut by cells
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 7/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Recipes
+  Name            Source    Params +  Steps +  Tags             Description
+────────────────────────────────────────────────────────────────────────────────
+▌ onboard-user    user             3        2  users,lifecycle  Create a new us~
+  security-audit  builtin          0        1  security         Scan recent aut~
+────────────────────────────────────────────────────────────────────────────────
+n:new  e:edit  r:reload  esc:back  ::palette  ctrl+o:back  H:home  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 7/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Recipes
+  Name             Source    Params +  Steps +  Tags             Description
+────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ onboard-user     user             3        2  users,lifecycle  Create a new user and add them to ~
+  security-audit   builtin          0        1  security         Scan recent auth failures
+────────────────────────────────────────────────────────────────────────────────────────────────────
+n:new  e:edit  r:reload  esc:back  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 7/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Recipes
+  Name                                   Source    Params +  Steps +  Tags                        Description
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ onboard-user                           user             3        2  users,lifecycle             Create a new user and add them to the onboarding group with a deliberately long description that must~
+  security-audit                         builtin          0        1  security                    Scan recent auth failures
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+n:new  e:edit  r:reload  esc:back  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  j:next  G:last  enter:select  /:filter  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f9fafb
+    bg: #4c1d95
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180
+    bg: #ddd6fe
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+net GET /api/organizations

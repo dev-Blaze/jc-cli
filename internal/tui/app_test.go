@@ -106,22 +106,12 @@ func TestApp_HelpTextChangesWithDepth(t *testing.T) {
 	if !strings.Contains(deepHelp, "back") {
 		t.Errorf("deep help should contain 'back', got %q", deepHelp)
 	}
-	// A screen that declares no standard keys is offered none: the footer
+	// Only bindings a screen or the shell installed are advertised: the footer
 	// used to promise filter, sort and export on forms and menus.
 	if strings.Contains(deepHelp, "copy id") || strings.Contains(deepHelp, "sort") {
-		t.Errorf("a screen without StandardKeys must not advertise them, got %q", deepHelp)
-	}
-
-	app.Update(PushScreenMsg{Screen: &keyedScreen{mockScreen{title: "List"}}})
-	if got := app.helpText(); strings.Contains(got, "copy id") || !strings.Contains(got, "ctrl+o:back") {
-		t.Errorf("legacy hint must not be advertised: %q", got)
+		t.Errorf("a screen without bindings must not advertise screen keys, got %q", deepHelp)
 	}
 }
-
-type keyedScreen struct{ mockScreen }
-
-func (*keyedScreen) StandardKeys() string                  { return "c:copy id" }
-func (k *keyedScreen) Update(tea.Msg) (tea.Model, tea.Cmd) { return k, nil }
 
 func TestApp_FlashMessage(t *testing.T) {
 	app := NewApp(&mockScreen{title: "Home"})
@@ -187,7 +177,6 @@ func TestApp_QQuitsWhenTextInactive(t *testing.T) {
 func TestApp_HelpSuppressedWhenTextActive(t *testing.T) {
 	screen := &mockTextInputScreen{mockScreen: mockScreen{title: "Form"}, active: true}
 	app := NewApp(screen)
-	app.NewHelpScreen = func() Screen { return &mockScreen{title: "Help"} }
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
@@ -211,38 +200,5 @@ func TestApp_CtrlCQuitsEvenWhenTextActive(t *testing.T) {
 	}
 	if cmd == nil {
 		t.Fatal("ctrl+c should return quit command")
-	}
-}
-
-// helpfulScreen is a screen that contributes its own keys.
-type helpfulScreen struct {
-	mockScreen
-	keys string
-}
-
-func (h *helpfulScreen) HelpKeys() string { return h.keys }
-
-// The status bar was a fixed string chosen only by nav depth, so a key that
-// existed on one screen was never advertised where an operator looks for keys.
-func TestApp_HelpTextIncludesScreenKeys(t *testing.T) {
-	app := NewApp(&mockScreen{title: "Home"})
-	app.mount(&helpfulScreen{mockScreen: mockScreen{title: "Templates"}, keys: "n:new workflow"})
-
-	got := app.helpText()
-	if strings.Contains(got, "n:new workflow") || !strings.Contains(got, "ctrl+o:back") {
-		t.Errorf("legacy hints should not be advertised; installed back should: %q", got)
-	}
-}
-
-// A screen that contributes nothing must not alter the bar.
-func TestApp_HelpTextUnchangedWithoutScreenKeys(t *testing.T) {
-	app := NewApp(&mockScreen{title: "Home"})
-	app.mount(&mockScreen{title: "Plain"})
-	plain := app.helpText()
-
-	app2 := NewApp(&mockScreen{title: "Home"})
-	app2.mount(&helpfulScreen{mockScreen: mockScreen{title: "Empty"}, keys: ""})
-	if got := app2.helpText(); got != plain {
-		t.Errorf("an empty HelpKeys must not change the bar:\n  got  %q\n  want %q", got, plain)
 	}
 }

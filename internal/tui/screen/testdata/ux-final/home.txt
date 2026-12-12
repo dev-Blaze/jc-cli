@@ -1,0 +1,219 @@
+# state: home
+# witnesses: Home grid, verified org name, focus on the first row
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                         Security
+> Active Directory                        Access Certification              ▸
+  Cloud Directories                 ▸     Auth Policies
+  Directory Integrations            ro    IP Lists
+  User Groups                             Identity Risk                     ▸
+  Users                                   MFA Overview                      ro
+  Workday                           ro    Password Policies
+                                          Security Baseline Bundles
+Device Management
+  Apple MDM                             Insights
+  Apple MDM Custom Policies               Alerts
+  Apple MDM Payloads                      Directory Insights                ro
+  Assets                            ▸     Health Rule Templates             ro
+  Commands                                Health Rules
+  Device Groups                           Notification Channels
+  Device Settings                         Reports                           ▸
+  Devices
+  Google EMM (Android)              ro  Workflows
+  … 23 more below
+Active Directory: Active Directory domains and their agents.
+────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  F1:help
+--- end ---
+
+## 80x24 focus=- profile=ascii-glyphs
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                         Security
+> Active Directory                        Access Certification              >
+  Cloud Directories                 >     Auth Policies
+  Directory Integrations            ro    IP Lists
+  User Groups                             Identity Risk                     >
+  Users                                   MFA Overview                      ro
+  Workday                           ro    Password Policies
+                                          Security Baseline Bundles
+Device Management
+  Apple MDM                             Insights
+  Apple MDM Custom Policies               Alerts
+  Apple MDM Payloads                      Directory Insights                ro
+  Assets                            >     Health Rule Templates             ro
+  Commands                                Health Rules
+  Device Groups                           Notification Channels
+  Device Settings                         Reports                           >
+  Devices
+  Google EMM (Android)              ro  Workflows
+  ... 23 more below
+Active Directory: Active Directory domains and their agents.
+--------------------------------------------------------------------------------
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                                 Security
+> Active Directory                                Access Certification                      ▸
+  Cloud Directories                         ▸     Auth Policies
+  Directory Integrations                    ro    IP Lists
+  User Groups                                     Identity Risk                             ▸
+  Users                                           MFA Overview                              ro
+  Workday                                   ro    Password Policies
+                                                  Security Baseline Bundles
+Device Management
+  Apple MDM                                     Insights
+  Apple MDM Custom Policies                       Alerts
+  Apple MDM Payloads                              Directory Insights                        ro
+  Assets                                    ▸     Health Rule Templates                     ro
+  Commands                                        Health Rules
+  Device Groups                                   Notification Channels
+  Device Settings                                 Reports                                   ▸
+  Devices
+  Google EMM (Android)                      ro  Workflows
+  Patch Management                          ro    Recipes
+  Policies                                        Workflow Runs                             ro
+  Policy Groups                                   Workflow Templates
+  Policy Templates                          ro    Workflows                                 ro
+  Software Apps
+  System Insights                           ro  Settings
+  … 17 more below
+Active Directory: Active Directory domains and their agents.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## 100x30 focus=- profile=ascii-glyphs
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                                 Security
+> Active Directory                                Access Certification                      >
+  Cloud Directories                         >     Auth Policies
+  Directory Integrations                    ro    IP Lists
+  User Groups                                     Identity Risk                             >
+  Users                                           MFA Overview                              ro
+  Workday                                   ro    Password Policies
+                                                  Security Baseline Bundles
+Device Management
+  Apple MDM                                     Insights
+  Apple MDM Custom Policies                       Alerts
+  Apple MDM Payloads                              Directory Insights                        ro
+  Assets                                    >     Health Rule Templates                     ro
+  Commands                                        Health Rules
+  Device Groups                                   Notification Channels
+  Device Settings                                 Reports                                   >
+  Devices
+  Google EMM (Android)                      ro  Workflows
+  Patch Management                          ro    Recipes
+  Policies                                        Workflow Runs                             ro
+  Policy Groups                                   Workflow Templates
+  Policy Templates                          ro    Workflows                                 ro
+  Software Apps
+  System Insights                           ro  Settings
+  ... 17 more below
+Active Directory: Active Directory domains and their agents.
+----------------------------------------------------------------------------------------------------
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 32/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                                 Access                                          Insights
+> Active Directory                                AI Agent Groups                           ro    Alerts
+  Cloud Directories                         ▸     AI Agents                                 ro    Directory Insights                        ro
+  Directory Integrations                    ro    App Templates                             ro    Health Rule Templates                     ro
+  User Groups                                     Applications                                    Health Rules
+  Users                                           Identity Providers                              Notification Channels
+  Workday                                   ro    LDAP Servers                                    Reports                                   ▸
+                                                  Password Manager                          ▸
+Device Management                                 Password Vault                            ▸   Workflows
+  Apple MDM                                       RADIUS Servers                                  Recipes
+  Apple MDM Custom Policies                       Roles                                           Workflow Runs                             ro
+  Apple MDM Payloads                              SaaS Management                                 Workflow Templates
+  Assets                                    ▸     Service Accounts                                Workflows                                 ro
+  Commands
+  Device Groups                                 Security                                        Settings
+  Device Settings                                 Access Certification                      ▸     Administrators
+  Devices                                         Auth Policies                                   Custom Emails
+  Google EMM (Android)                      ro    IP Lists                                        Duo Security
+  Patch Management                          ro    Identity Risk                             ▸     Organization
+  Policies                                        MFA Overview                              ro    Saved Views
+  Policy Groups                                   Password Policies                               User States
+  Policy Templates                          ro    Security Baseline Bundles
+  Software Apps
+  System Insights                           ro
+  Windows MDM Custom Policies
+  Windows MDM Policies (CSP)
+  Windows Registry Policy
+Active Directory: Active Directory domains and their agents.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## 200x50 focus=- profile=ascii-glyphs
+frame: lines 32/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management                                 Access                                          Insights
+> Active Directory                                AI Agent Groups                           ro    Alerts
+  Cloud Directories                         >     AI Agents                                 ro    Directory Insights                        ro
+  Directory Integrations                    ro    App Templates                             ro    Health Rule Templates                     ro
+  User Groups                                     Applications                                    Health Rules
+  Users                                           Identity Providers                              Notification Channels
+  Workday                                   ro    LDAP Servers                                    Reports                                   >
+                                                  Password Manager                          >
+Device Management                                 Password Vault                            >   Workflows
+  Apple MDM                                       RADIUS Servers                                  Recipes
+  Apple MDM Custom Policies                       Roles                                           Workflow Runs                             ro
+  Apple MDM Payloads                              SaaS Management                                 Workflow Templates
+  Assets                                    >     Service Accounts                                Workflows                                 ro
+  Commands
+  Device Groups                                 Security                                        Settings
+  Device Settings                                 Access Certification                      >     Administrators
+  Devices                                         Auth Policies                                   Custom Emails
+  Google EMM (Android)                      ro    IP Lists                                        Duo Security
+  Patch Management                          ro    Identity Risk                             >     Organization
+  Policies                                        MFA Overview                              ro    Saved Views
+  Policy Groups                                   Password Policies                               User States
+  Policy Templates                          ro    Security Baseline Bundles
+  Software Apps
+  System Insights                           ro
+  Windows MDM Custom Policies
+  Windows MDM Policies (CSP)
+  Windows Registry Policy
+Active Directory: Active Directory domains and their agents.
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+enter:open  /:filter  b:pin  l:columns  z:collapse  ::palette  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #a78bfa #f9fafb
+    bg: #4c1d95
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #5b20b6 #6b7180
+    bg: #ddd6fe
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+net GET /api/organizations

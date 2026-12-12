@@ -49,7 +49,6 @@ func newT59World(t *testing.T, role string, actions ...PaletteAction) *t59World 
 
 func (w *t59World) mount(actions ...PaletteAction) {
 	app := tui.NewApp(NewHomeScreen(w.entries), w.sess)
-	app.NewHelpScreen = func() tui.Screen { return NewHelpScreen() }
 	w.recents = InstallPalette(app, w.entries, w.sess, w.recents, actions...)
 	w.d = &uxDriver{t: w.e.t, env: w.e, app: app}
 	w.d.add(app.Init())

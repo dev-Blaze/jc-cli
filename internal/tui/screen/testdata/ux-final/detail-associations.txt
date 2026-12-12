@@ -1,0 +1,150 @@
+# state: detail-associations
+# witnesses: Associations tab: names first, IDs secondary, counts
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations (150)
+──────  ══════════════════
+  [User Groups (25)]  Applications (25)  Devices (25)  Device Groups (25) >
+  Name                              Type         ID
+───────────────────────────────────────────────────────────────────────────────
+▌ (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000001      #
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000002      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000003      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000004      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000005      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000006      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000007      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000008      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c000009      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c00000a      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c00000b      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c00000c      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c00000d      .
+  (name unavailable)                User Groups  5f1b2c3d4e5f6a7b8c00000e      .
+────────────────────────────────────────────────────────────────────────────────
+enter:open  h/l:target type  tab:fields  e:edit  y:copy id  i:insights  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations (150)
+──────  ══════════════════
+  [User Groups (25)]  Applications (25)  Devices (25)  Device Groups (25)  RADIUS Servers (25) >
+  Name                                           Type         ID
+───────────────────────────────────────────────────────────────────────────────────────────────────
+▌ (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000001             #
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000002             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000003             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000004             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000005             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000006             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000007             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000008             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000009             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000a             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000b             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000c             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000d             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000e             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c00000f             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000010             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000011             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000012             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000013             .
+  (name unavailable)                             User Groups  5f1b2c3d4e5f6a7b8c000014             .
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  h/l:target type  tab:fields  e:edit  y:copy id  i:insights  ::palette  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 35/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › user01
+user01 (user)
+ID 5f1b2c3d4e5f6a7b8c000001  Status Active  updated just now
+Fields  Associations (150)
+──────  ══════════════════
+  [User Groups (25)]  Applications (25)  Devices (25)  Device Groups (25)  RADIUS Servers (25)  LDAP Servers (25)
+  Name                                                                                                              Type         ID
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000001
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000002
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000003
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000004
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000005
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000006
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000007
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000008
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000009
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000a
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000b
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000c
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000d
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000e
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c00000f
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000010
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000011
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000012
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000013
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000014
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000015
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000016
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000017
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000018
+  (name unavailable)                                                                                                User Groups  5f1b2c3d4e5f6a7b8c000019
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  h/l:target type  tab:fields  e:edit  y:copy id  i:insights  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  b:pin  ctrl+e:export  Y:copy CLI  r:refresh  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #c3b5fd #f9fafb
+    bg: #4c1d95
+    attrs: bold underline
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180 #6d28d9
+    bg: #ddd6fe
+    attrs: bold underline
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations
+net GET /api/systemusers/5f1b2c3d4e5f6a7b8c000001
+net GET /api/v2/users/5f1b2c3d4e5f6a7b8c000001/associations
+net GET /api/v2/users/5f1b2c3d4e5f6a7b8c000001/memberof
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000001
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000002
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000003
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000004
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000005
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000006
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000007
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000008
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000009
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000a
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000b
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000c
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000d
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000e
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c00000f
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000010
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000011
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000012
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000013
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000014
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000015
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000016
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000017
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000018
+net UNROUTED GET /api/v2/usergroups/5f1b2c3d4e5f6a7b8c000019

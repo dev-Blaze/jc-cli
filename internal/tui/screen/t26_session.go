@@ -24,14 +24,6 @@ func registryWriteAvailable(s *session.Session, e tui.ResourceEntry, verb string
 	return s.Check(session.NewAction(path, []string{"preview"}, []byte("{}"))) == nil
 }
 
-// ifWritable returns hint only when write keys are offered.
-func ifWritable(s *session.Session, hint string) string {
-	if writable(s) {
-		return hint
-	}
-	return ""
-}
-
 // writeBlockedFlash warns that a write key was refused, naming the profile.
 func writeBlockedFlash(s *session.Session, why string) tea.Cmd {
 	text := "Write blocked: no session attached"

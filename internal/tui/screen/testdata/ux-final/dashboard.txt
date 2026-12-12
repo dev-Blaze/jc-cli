@@ -1,0 +1,151 @@
+# state: dashboard
+# witnesses: Dashboard, loaded (relative dates and weekday labels normalised)
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Dashboard
+Organization Dashboard  some data failed (see each widget)
+╔═══════════════════════╗╭───────────────────────╮╭───────────────────────╮
+║ ▌ Users               ║│ Devices               ││ User Groups           │
+║ 60                    ║│ 24                    ││ 12                    │
+╚═══════════════════════╝╰───────────────────────╯╰───────────────────────╯
+╭───────────────────────╮╭───────────────────────╮╭───────────────────────╮
+│ Device Groups         ││ Commands              ││ Policies              │
+│ 6                     ││ 1                     ││ 5                     │
+╰───────────────────────╯╰───────────────────────╯╰───────────────────────╯
+╭───────────────────────╮
+│ Apps                  │
+│ 1                     │
+╰───────────────────────╯
+
+  Attention
+  counts from the data below; enter opens the focused item when its rows can be…
+  Locked users              1
+  Devices offline >30d      6
+  Failed policy results     5 in first 5 of 5 policies
+  Active alerts             unavailable: JumpCloud API error (HTTP 404) /alerts…
+[Top]
+────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  tab:next widget  l:cards  j:scroll down  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Dashboard
+Organization Dashboard  some data failed (see each widget)
+╔══════════════════════╗╭──────────────────────╮╭──────────────────────╮╭──────────────────────╮
+║ ▌ Users              ║│ Devices              ││ User Groups          ││ Device Groups        │
+║ 60                   ║│ 24                   ││ 12                   ││ 6                    │
+╚══════════════════════╝╰──────────────────────╯╰──────────────────────╯╰──────────────────────╯
+╭──────────────────────╮╭──────────────────────╮╭──────────────────────╮
+│ Commands             ││ Policies             ││ Apps                 │
+│ 1                    ││ 5                    ││ 1                    │
+╰──────────────────────╯╰──────────────────────╯╰──────────────────────╯
+
+  Attention
+  counts from the data below; enter opens the focused item when its rows can be listed
+  Locked users              1
+  Devices offline >30d      6
+  Failed policy results     5 in first 5 of 5 policies
+  Active alerts             unavailable: JumpCloud API error (HTTP 404) /alerts: {"message":"uxfixt…
+  Passwords expiring <=14d  unavailable: no user record reports password_expiration_date or passwor…
+
+  User Status                                       Device OS Distribution
+  updated XXXX-XX-XXTXX:XX:XXZ                      updated XXXX-XX-XXTXX:XX:XXZ
+  each user counted once: locked, suspended, pen…   Mac OS X ███████████████████████████████░░░░  9
+  Active    ██████████████████████████████████ 58   Windows  ███████████████████████████████████ 10
+  Suspended ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0   Ubuntu   █████████████████░░░░░░░░░░░░░░░░░░  5
+  Locked    ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  1
+  Pending   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  1   Device Connectivity
+  Unknown   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0   updated XXXX-XX-XXTXX:XX:XXZ
+[Top]
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  tab:next widget  l:cards  j:scroll down  ,:settings  ::palette  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Dashboard
+Organization Dashboard  some data failed (see each widget)
+╔═══════════════════════════════════════════════╗╭───────────────────────────────────────────────╮╭───────────────────────────────────────────────╮╭───────────────────────────────────────────────╮
+║ ▌ Users                                       ║│ Devices                                       ││ User Groups                                   ││ Device Groups                                 │
+║ 60                                            ║│ 24                                            ││ 12                                            ││ 6                                             │
+╚═══════════════════════════════════════════════╝╰───────────────────────────────────────────────╯╰───────────────────────────────────────────────╯╰───────────────────────────────────────────────╯
+╭───────────────────────────────────────────────╮╭───────────────────────────────────────────────╮╭───────────────────────────────────────────────╮
+│ Commands                                      ││ Policies                                      ││ Apps                                          │
+│ 1                                             ││ 5                                             ││ 1                                             │
+╰───────────────────────────────────────────────╯╰───────────────────────────────────────────────╯╰───────────────────────────────────────────────╯
+
+  Attention
+  counts from the data below; enter opens the focused item when its rows can be listed
+  Locked users              1
+  Devices offline >30d      6
+  Failed policy results     5 in first 5 of 5 policies
+  Active alerts             unavailable: JumpCloud API error (HTTP 404) /alerts: {"message":"uxfixture: no route"}
+  Passwords expiring <=14d  unavailable: no user record reports password_expiration_date or password_expired
+
+  User Status                                                                                         Device OS Distribution
+  updated XXXX-XX-XXTXX:XX:XXZ                                                                        updated XXXX-XX-XXTXX:XX:XXZ
+  each user counted once: locked, suspended, pending, active                                          Mac OS X ████████████████████████████████████████████████████████████████████████████░░░░░░░░░  9
+  Active    ████████████████████████████████████████████████████████████████████████████████████ 58   Windows  █████████████████████████████████████████████████████████████████████████████████████ 10
+  Suspended ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0   Ubuntu   ██████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  5
+  Locked    █░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  1
+  Pending   █░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  1   Device Connectivity
+  Unknown   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0   updated XXXX-XX-XXTXX:XX:XXZ
+                                                                                                      Online (<1h)  █████████████████████████████████████████████████████████████████████████████████ 6
+  MFA Adoption (overall status)                                                                       Recent (<24h) █████████████████████████████████████████████████████████████████████████████████ 6
+  updated XXXX-XX-XXTXX:XX:XXZ                                                                        Stale (<7d)   █████████████████████████████████████████████████████████████████████████████████ 6
+  unavailable: user records carry no mfaEnrollment.overallStatus                                      Offline (>7d) █████████████████████████████████████████████████████████████████████████████████ 6
+
+  Policy Compliance                                                                                   Events by Service (24h)
+  sample: first 5 of 5 policies                                                                       all services, 24h: 400 events
+  updated XXXX-XX-XXTXX:XX:XXZ                                                                        updated XXXX-XX-XXTXX:XX:XXZ
+  Applied ██████████████████████████████████████████████████████████████████████████████████████ 10   SSO       ████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  400
+  Pending ███████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  5   DIRECTORY ██████████████████████████████████████████████████████████████████████████████████ 1000
+  Failed  ███████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  5   LDAP      █████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  500
+                                                                                                      RADIUS    █████████████████████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░  700
+                                                                                                      MDM       ████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  400
+
+                                                                                                      Event Trend (7 days)
+                                                                                                      updated XXXX-XX-XXTXX:XX:XXZ
+                                                                                                      █████████████████████
+                                                                                                      Dd Dd Dd Dd Dd Dd Dd
+                                                                                                      min:400  max:400
+
+[Bot]
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  tab:next widget  l:cards  ,:settings  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #49de80 #6b7180 #9ca3af #a78bfa #c3b5fd #f87171 #fbbf24
+    bg: -
+    attrs: bold
+  light:
+    fg: #0e7490 #15803c #4b5563 #5b20b6 #6b7180 #6d28d9 #92400e #b91c1c
+    bg: -
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/applications
+net GET /api/commands
+net GET /api/organizations
+net GET /api/systems
+net GET /api/systemusers
+net GET /api/v2/policies
+net GET /api/v2/policies/p1/policystatuses
+net GET /api/v2/policies/p2/policystatuses
+net GET /api/v2/policies/p3/policystatuses
+net GET /api/v2/policies/p4/policystatuses
+net GET /api/v2/policies/p5/policystatuses
+net GET /api/v2/systemgroups
+net GET /api/v2/usergroups
+net POST /insights/directory/v1/events/count
+net UNROUTED GET /api/v2/alerts

@@ -185,9 +185,6 @@ func (s *AppleMDMPayloadsAuthoringScreen) SetSession(v *session.Session) {
 	s.review.close()
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPayloadsAuthoringScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // TextInputActive is true while the policy-name input has focus so
 // the app-level Quit key doesn't intercept typed characters.
 func (s *AppleMDMPayloadsAuthoringScreen) TextInputActive() bool {

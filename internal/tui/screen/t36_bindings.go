@@ -67,7 +67,7 @@ func aliasFlash(f tui.FlashMsg, note string) tea.Cmd {
 }
 
 // hints renders the advertised bindings as "key:action", most important first.
-// It is the legacy HelpKeys string, derived from Bindings so there is one source.
+// Footers, the F1 modal and tests all derive from Bindings, so there is one source.
 func hints(bs []binding.Binding) string {
 	var out []string
 	for _, k := range tui.BindingMap(bs).ShortHelp() {

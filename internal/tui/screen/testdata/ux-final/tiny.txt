@@ -1,0 +1,32 @@
+# state: tiny
+# witnesses: A genuinely tiny terminal after the app has been sized: chrome shrinks, nothing overflows
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 20x6 focus=- profile=mono
+frame: lines 6/6 | widest 20/20 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp
+JumpCloud TUI
+  … 1 more above
+> Active Direc…
+────────────────────
+enter:open  F1:help
+--- end ---
+
+## 40x10 focus=- profile=mono
+frame: lines 10/10 | widest 40/40 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home
+JumpCloud TUI
+User Management
+> Active Directory
+  Cloud Directories                 ▸
+  Directory Integrations            ro
+  … 68 more below
+Active Directory: Active Directory doma…
+────────────────────────────────────────
+enter:open  /:filter  b:pin  F1:help
+--- end ---
+
+## side-effects (recorded fakes)
+net GET /api/organizations

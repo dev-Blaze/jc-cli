@@ -139,9 +139,6 @@ func (s *DeviceSettingsScreen) Dirty() bool {
 	return false
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *DeviceSettingsScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *DeviceSettingsScreen) SetSession(v *session.Session) {
 	s.session = v
 	s.dropPlan()

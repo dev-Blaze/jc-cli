@@ -927,9 +927,9 @@ The `csp` catalog covers every Policy CSP area **and** the standalone CSPs (BitL
 jc tui                      # Launch the interactive browser
 ```
 
-Full-screen terminal UI for browsing all JumpCloud resource types, plus dedicated MDM workbenches (Apple payloads catalog + authoring, Windows CSP catalog + policy authoring/editing).
+Full-screen terminal UI for browsing all JumpCloud resource types, plus dedicated MDM workbenches (Apple payloads catalog + authoring, Windows CSP catalog + policy authoring/editing). Press **F1** on any screen for help that lists exactly the keys that work there, in that state.
 
-**Home screen** — Three-column grid layout mirroring the JumpCloud Admin Console:
+**Home screen**: a grid of every area, mirroring the JumpCloud Admin Console:
 
 ```
  User Management       Device Management      Access
@@ -951,23 +951,65 @@ Full-screen terminal UI for browsing all JumpCloud resource types, plus dedicate
                          > Custom Emails
 ```
 
-The grid is responsive — three columns at 120+ chars, two at 90-119, single-column below 90. Unimplemented items (HR Directories, Patch Management, etc.) appear grayed out. Cloud Directories is a sub-menu grouping Google Workspace and M365.
+The grid is responsive: three columns from 120 columns, two from 80, one below. `ro` after a name marks an area that is read-only in the TUI, and `▸` a sub-menu (Cloud Directories groups Google Workspace and M365). A Pinned row above the grid holds your pins (below).
 
-**Navigation & features:**
-- **Home grid** — arrow keys to navigate rows and columns, Enter to open, `/` to filter, `b` to bookmark, `d` for dashboard
-- **List views** — live filtering (`/`), sort cycling (`s`), field toggling (`a`), search (`/` in search mode)
-- **Detail views** — associations tab with group membership, graph traversal, and related resources
-- **Directory Insights** — query by service, time range, and event type; drill into events; `x` for AI explanation
-- **Apple MDM** — browse the vendored payload catalog, author policies in a typed form (or `$EDITOR`), edit existing Custom MDM policies
-- **Windows MDM** — browse Microsoft's CSP catalog (~5,100 settings incl. standalone CSPs, fetched on demand), add settings to a draft (`a`), author the OMA-URI policy with enum pick-lists and range validation, preview, create; a registry-key policy row editor; and a custom-policies list that decodes existing OMA-URI/registry policies back into the form for editing
-- **MFA Overview** — read-only MFA posture dashboard: org-level knobs, per-factor enrollment counts (TOTP/WebAuthn/Push/Go/SMS), and the not-enrolled user list
-- **Patch Management** — the tenant's OS-update policies grouped by platform (macOS/iOS/Windows/Linux/Android), drill in for configured values
-- **Password Policies** — view and edit the org password policy (complexity, expiration, lockout, reuse, recovery) with grouped toggles, a change-diff confirm, and strict read-modify-write saves
-- **Security baseline bundles** — browse the builtin + user bundles (CIS-derived macOS, Windows 11 STIG CAT I), inspect per-unit provenance, apply with a step-by-step plan preview and explicit confirm, and a per-unit drift dashboard with value-level diffs (`s`)
-- **CRUD** — `n` to create (schema-driven form), `E` to edit, `d` to delete (with confirmation)
-- **Form navigation** — `j`/`k` between fields, `h`/`l` to toggle booleans, `Ctrl+S` to save, `Esc` to cancel; sensitive fields are masked
-- **Clipboard & export** — `c` to copy ID, `e` then `j`/`c`/`J` for JSON clipboard / CSV file / JSON file
-- **Keyboard-driven** — `j`/`k` or arrows, Enter to drill in, Esc to go back, `?` for context-sensitive help
+**Keys.** Keys are not global while you type: in a text field `j`, `k`, `q`, `?` and the rest are literal, a modal owns the keyboard, and only `F1` (help) and `ctrl+c` (quit) always work.
+
+| Where | Keys |
+|---|---|
+| Everywhere (browsing) | `F1` or `?` help, `ctrl+o` back, `H` home, `F2` dashboard, `:` or `ctrl+k` command palette (fuzzy jump to any area, recent screens and pins; `@term` finds an object), `P` switch profile, `q` quit (refused while a draft is unsaved), `ctrl+z` suspend where the terminal supports it |
+| Home | arrows or `h`/`j`/`k`/`l` move, `enter` open, `/` filter, `b` pin, `z` collapse a category |
+| Lists | `enter` open, `/` filter (`~text` searches; `field:op:value` filters; `tab` completes a field; `backspace` removes the last chip), `s` sort, `n` new, `space` mark, `V` mark a range, `A` batch actions on the marks, `y` copy ID, `Y` copy the equivalent `jc` command, `ctrl+e` export, `b` pin the query, `r` refresh, `a` all fields, `h`/`l` scroll columns, `m` load more |
+| Detail | `tab` Fields/Associations, `e` edit, `D` delete (you type the name), `A` actions menu (lock, restart, reset MFA, run a command, bind/unbind...), `i` Insights for this object, `y`, `Y`, `ctrl+e`, `b` pin, `r`, `a`; on Associations `a` adds a link, `D` removes the selected link (never the object) and `h`/`l` change the target type |
+| Event detail | `x` AI explanation (unchanged), `y` copy the event JSON, `ctrl+e` export |
+| Insights results | `f` follow (poll no faster than every 10 s), `enter` open an event |
+| Dashboard | `,` settings, `r` refresh |
+| Forms | `ctrl+s` review and save, `tab`/`shift+tab`/`enter` move, `esc` asks before discarding changes; `j`/`k` are letters |
+
+Every write shows a plan first: the verb and its class, the organization, the exact targets, a sanitized preview of the command and a field-by-field diff. Secrets are never shown. Deleting a user or device (and any other destructive action) asks you to type the target's name; bulk deletes ask for a phrase such as `delete 3 users`. Nothing runs on the first key, and `Y` (copy) never confirms.
+
+#### Keys that moved (old to new)
+
+| Old key / action | New key | Notes |
+|---|---|---|
+| `d` delete | `D` | Old `d` only flashes "Delete moved to D" and never deletes. On Associations `D` removes the link, never the object. |
+| `E` edit | `e` | |
+| `e` export | `ctrl+e` | Only where there is something to export. Apple payload forms keep `ctrl+e` for the editor. |
+| `c` copy ID | `y` | On events `y` copies the JSON. |
+| copy equivalent CLI | `Y` | Only where the view maps to a real `jc` command. |
+| `d` dashboard on Home | `F2` | |
+| `c` dashboard settings | `,` | |
+| horizontal arrows | `h` / `l` or arrows | Outside text input. |
+| `Esc` as "back" | `ctrl+o` back, `H` home | `Esc` is no longer a universal back: it closes, cancels or clears what is in front of you, and a few screens keep it as their own back (their footer says so). `ctrl+o` and `H` are refused while a write, editor or unsaved draft is in progress. |
+| `?` | `F1` or `?` | `?` is a literal character in text fields and typed confirmations; `F1` always opens help. |
+
+`e` changed meaning: it used to export and it now edits. It never does both. Where a screen can edit, `e` edits; everywhere else `e` only flashes "Export moved to ctrl+e". Press `ctrl+e` to export.
+
+**One-release aliases.** For this release `c` (copy ID), `E` (edit), `d` on Home (dashboard) and `c` on the Dashboard (settings) still work, are not advertised, and show a one-line flash naming the new key. They run only the corresponding new action. They are removed in the next release; old `d` as a delete never comes back and keeps teaching `D`. Release notes carry the same table (see [CHANGELOG.md](CHANGELOG.md)).
+
+#### Sessions, organization and read-only
+
+The header shows `jc  <profile>  <organization>  <region>` plus `READ-ONLY` when it applies, the screen trail and a loading marker. The organization name is looked up once per session: it is shown only when the credential's organization is identified unambiguously, otherwise the ID (or `unknown`) is shown.
+
+- **Verified organization check.** Before every session (launch, profile switch, and a switch that fell back to the previous profile) the TUI reads `/organizations` with the active credential. Writes are enabled only if the credential sees exactly one organization, the answer is complete (the reported `totalCount` equals the rows returned), and, if the profile sets `org_id`, it is that organization. A failed or partial lookup, no organization, or a mismatch makes the whole session read-only with a "Read-only: reason" notice on start. It is a snapshot taken at session start.
+- **Multiple organizations.** A credential that sees more than one organization (an MSP key) is read-only in the TUI, even when the profile sets `org_id`: the API client sends no organization header on most calls, so the organization a write would land in cannot be named. Browse in the TUI; write with the CLI and `--org <profile>`.
+- **Roles.** A profile with `auth_profile_role: read_only` in its config is read-only: write keys are not offered, and a write attempted any other way (a recipe, a pin from another screen, a replayed plan) is refused at the session, which says which profile blocked it. Local actions (pins, recipe files, exports, copy) still work.
+- **Switching profile (`P` or the palette).** The switch is for this TUI session only: it never changes your saved `active_profile`, and the profile you started with is put back on exit. A switch builds a fresh session (no rows, caches, plans, recents or recipe runs of the old one carry over) and re-runs the organization check. It is refused, with the reason on screen, while a write, an external editor, a batch or a recipe that can write is running, or while a draft is unsaved; and when the launch itself fixes the identity: `--org`, `JC_PROFILE`, `--api-key`/`JC_API_KEY`/`api_key`, `JC_ORG_ID`/`org_id`, or host overrides (`JC_API_BASE_URL`, `JC_API_V2_BASE_URL`, `JC_INSIGHTS_BASE_URL`, `JC_OAUTH_TOKEN_URL`). The region comes from `--region`/`JC_REGION`/config and is the same for every profile.
+- **`jc tui` and `jc multi`.** `jc tui` is classified `destructive` because it can run destructive actions, so `jc multi ... -- tui` needs `--allow-destructive` and skips `read_only` profiles even to browse. That annotation is a CLI label, not the TUI's runtime guard; the session is (see [docs/AUTH.md](docs/AUTH.md)).
+
+#### Pins (formerly bookmarks)
+
+`b` pins an area, an object (in detail) or a saved list query (filter and sort). Pins are stored under `tui.pins` in the config file, in the order shown. Object and query pins are scoped to the profile, organization and region they were made in and never appear in another; resource pins are global. If saving a pin fails, it is not shown as saved.
+
+- **Reading old config.** A `tui.bookmarks` list is read as resource pins (order kept, duplicates dropped) until `tui.pins` exists. `tui.bookmarks` is never rewritten or deleted, and entries that are not valid resource keys are skipped, not removed; the TUI and `jc doctor` list them.
+- **Rolling back.** Copy your config file before upgrading. A release without pins ignores `tui.pins` and reads `tui.bookmarks`, which still holds the list as it was when pins were first saved; pins made afterwards exist only in `tui.pins`. To undo the migration on this release, delete the `tui.pins` key and the bookmarks list is used again.
+
+#### Terminal
+
+- `jc config set tui.mouse true` turns on wheel scrolling and click-to-select (off by default because it takes over text selection). Clicks never confirm or run an action.
+- `jc config set tui.plain true` removes borders, colour and animation (a static "loading"), for logs and slow links.
+- ASCII glyphs are used with `NO_COLOR`, `TERM=linux`, `JC_TUI_ASCII=1` or plain mode. Colour adapts to a light or dark background.
+- The window title follows the screen (`jc · profile · screen`). `ctrl+z` suspends and restores the screen where the platform supports it; copy uses the system clipboard and falls back to an OSC 52 request, which is only reported as "requested" because a terminal can ignore it.
 
 ---
 

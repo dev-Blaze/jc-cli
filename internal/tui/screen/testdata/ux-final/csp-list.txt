@@ -1,0 +1,137 @@
+# state: csp-list
+# witnesses: CSP catalog from a checked-in synthetic snapshot
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Windows MDM Policies (CSP)
+80 of 80 settings (fixture)
+  SETTING                                                      FORMAT    SCOPE
+───────────────────────────────────────────────────────────────────────────────
+▌ Camera/Setting00                                             int       device#
+  DeviceLock/Setting01                                         int       device.
+  BitLocker/Setting02                                          int       device.
+  Defender/Setting03                                           int       device.
+  Browser/Setting04                                            int       device.
+  Camera/Setting05                                             int       device.
+  DeviceLock/Setting06                                         int       device.
+  BitLocker/Setting07                                          int       device.
+  Defender/Setting08                                           int       device.
+  Browser/Setting09                                            int       device.
+  Camera/Setting10                                             int       device.
+  DeviceLock/Setting11                                         int       device.
+  BitLocker/Setting12                                          int       device.
+  Defender/Setting13                                           int       device.
+  Browser/Setting14                                            int       device.
+  Camera/Setting15                                             int       device.
+  DeviceLock/Setting16                                         int       device.
+./Device/Vendor/MSFT/Policy/Config/Camera/Setting00
+────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  a:draft  j:next  esc:back  ::palette  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Windows MDM Policies (CSP)
+80 of 80 settings (fixture)
+  SETTING                                                                          FORMAT    SCOPE
+───────────────────────────────────────────────────────────────────────────────────────────────────
+▌ Camera/Setting00                                                                 int       device#
+  DeviceLock/Setting01                                                             int       device.
+  BitLocker/Setting02                                                              int       device.
+  Defender/Setting03                                                               int       device.
+  Browser/Setting04                                                                int       device.
+  Camera/Setting05                                                                 int       device.
+  DeviceLock/Setting06                                                             int       device.
+  BitLocker/Setting07                                                              int       device.
+  Defender/Setting08                                                               int       device.
+  Browser/Setting09                                                                int       device.
+  Camera/Setting10                                                                 int       device.
+  DeviceLock/Setting11                                                             int       device.
+  BitLocker/Setting12                                                              int       device.
+  Defender/Setting13                                                               int       device.
+  Browser/Setting14                                                                int       device.
+  Camera/Setting15                                                                 int       device.
+  DeviceLock/Setting16                                                             int       device.
+  BitLocker/Setting17                                                              int       device.
+  Defender/Setting18                                                               int       device.
+  Browser/Setting19                                                                int       device.
+  Camera/Setting20                                                                 int       device.
+  DeviceLock/Setting21                                                             int       device.
+  BitLocker/Setting22                                                              int       device.
+./Device/Vendor/MSFT/Policy/Config/Camera/Setting00
+────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  a:draft  j:next  esc:back  ::palette  ctrl+o:back  H:home  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 50/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Windows MDM Policies (CSP)
+80 of 80 settings (fixture)
+  SETTING                                                                                                                                                                              FORMAT    SCOPE
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▌ Camera/Setting00                                                                                                                                                                     int       device#
+  DeviceLock/Setting01                                                                                                                                                                 int       device.
+  BitLocker/Setting02                                                                                                                                                                  int       device.
+  Defender/Setting03                                                                                                                                                                   int       device.
+  Browser/Setting04                                                                                                                                                                    int       device.
+  Camera/Setting05                                                                                                                                                                     int       device.
+  DeviceLock/Setting06                                                                                                                                                                 int       device.
+  BitLocker/Setting07                                                                                                                                                                  int       device.
+  Defender/Setting08                                                                                                                                                                   int       device.
+  Browser/Setting09                                                                                                                                                                    int       device.
+  Camera/Setting10                                                                                                                                                                     int       device.
+  DeviceLock/Setting11                                                                                                                                                                 int       device.
+  BitLocker/Setting12                                                                                                                                                                  int       device.
+  Defender/Setting13                                                                                                                                                                   int       device.
+  Browser/Setting14                                                                                                                                                                    int       device.
+  Camera/Setting15                                                                                                                                                                     int       device.
+  DeviceLock/Setting16                                                                                                                                                                 int       device.
+  BitLocker/Setting17                                                                                                                                                                  int       device.
+  Defender/Setting18                                                                                                                                                                   int       device.
+  Browser/Setting19                                                                                                                                                                    int       device.
+  Camera/Setting20                                                                                                                                                                     int       device.
+  DeviceLock/Setting21                                                                                                                                                                 int       device.
+  BitLocker/Setting22                                                                                                                                                                  int       device.
+  Defender/Setting23                                                                                                                                                                   int       device.
+  Browser/Setting24                                                                                                                                                                    int       device.
+  Camera/Setting25                                                                                                                                                                     int       device.
+  DeviceLock/Setting26                                                                                                                                                                 int       device.
+  BitLocker/Setting27                                                                                                                                                                  int       device.
+  Defender/Setting28                                                                                                                                                                   int       device.
+  Browser/Setting29                                                                                                                                                                    int       device.
+  Camera/Setting30                                                                                                                                                                     int       device.
+  DeviceLock/Setting31                                                                                                                                                                 int       device.
+  BitLocker/Setting32                                                                                                                                                                  int       device.
+  Defender/Setting33                                                                                                                                                                   int       device.
+  Browser/Setting34                                                                                                                                                                    int       device.
+  Camera/Setting35                                                                                                                                                                     int       device.
+  DeviceLock/Setting36                                                                                                                                                                 int       device.
+  BitLocker/Setting37                                                                                                                                                                  int       device.
+  Defender/Setting38                                                                                                                                                                   int       device.
+  Browser/Setting39                                                                                                                                                                    int       device.
+  Camera/Setting40                                                                                                                                                                     int       device.
+  DeviceLock/Setting41                                                                                                                                                                 int       device.
+  BitLocker/Setting42                                                                                                                                                                  int       device.
+./Device/Vendor/MSFT/Policy/Config/Camera/Setting00
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+enter:open  r:refresh  a:draft  j:next  esc:back  ::palette  ctrl+o:back  H:home  f2:dashboard  q:quit  /:filter  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #f9fafb
+    bg: #4c1d95
+    attrs: bold
+  light:
+    fg: #0e7490 #111827 #4b5563 #6b7180
+    bg: #ddd6fe
+    attrs: bold
+  differ: true
+
+## side-effects (recorded fakes)
+dropped spinner.TickMsg
+net GET /api/organizations

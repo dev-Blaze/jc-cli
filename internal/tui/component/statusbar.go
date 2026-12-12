@@ -23,7 +23,6 @@ const (
 // active binding (for example "?:help") and is retained ahead of other hints.
 // Confirm suppresses live feedback while a confirmation prompt is active.
 type StatusBar struct {
-	Breadcrumbs          []string // compatibility for callers not yet rendering Header
 	Help, HelpKey, Flash string
 	Severity             Severity
 	Loading, Confirm     bool
@@ -84,11 +83,6 @@ func (s StatusBar) View() string {
 			text += "  "
 		}
 		text += reserved
-	}
-	// Existing callers still use breadcrumbs until the shell adopts Header.
-	crumbs := singleLine(strings.Join(s.Breadcrumbs, " > "))
-	if crumbs != "" && lipgloss.Width(crumbs)+1+lipgloss.Width(text) <= s.Width {
-		text = crumbs + strings.Repeat(" ", s.Width-lipgloss.Width(crumbs)-lipgloss.Width(text)) + text
 	}
 	barStyle := style.StatusBar.Style()
 	if style.Plain() {

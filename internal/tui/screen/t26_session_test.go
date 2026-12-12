@@ -22,7 +22,7 @@ func TestRegistryPathHiddenAndBlocked(t *testing.T) {
 		key    string
 		hints  string
 		update func(tea.Msg) (tea.Model, tea.Cmd)
-	}{{"n", l.HelpKeys(), l.Update}, {"e", d.HelpKeys(), d.Update}, {"E", d.HelpKeys(), d.Update}, {"D", d.HelpKeys(), d.Update}} {
+	}{{"n", hints(l.Bindings()), l.Update}, {"e", hints(d.Bindings()), d.Update}, {"E", hints(d.Bindings()), d.Update}, {"D", hints(d.Bindings()), d.Update}} {
 		if strings.Contains(tc.hints, "n:new") || strings.Contains(tc.hints, "e:edit") || strings.Contains(tc.hints, "D:delete") {
 			t.Fatalf("%s advertised: %s", tc.key, tc.hints)
 		}
@@ -45,7 +45,7 @@ func TestSessionEmptyProfileHidesHints(t *testing.T) {
 	d := NewDetailScreen(e, "id", "name")
 	d.SetSession(s)
 	d.data = []byte(`{}`)
-	if strings.Contains(l.HelpKeys(), "n:new") || strings.Contains(d.HelpKeys(), "e:edit") || strings.Contains(d.HelpKeys(), "D:delete") {
+	if strings.Contains(hints(l.Bindings()), "n:new") || strings.Contains(hints(d.Bindings()), "e:edit") || strings.Contains(hints(d.Bindings()), "D:delete") {
 		t.Fatal("write hints shown without profile")
 	}
 }

@@ -21,7 +21,19 @@ Code references throughout point to specific files in this repository so claims 
 `jc tui` is classified destructive because it can perform destructive actions.
 Consequently `jc multi -- ... tui` requires `--allow-destructive` and skips
 read_only profiles, even when only browsing. This classification is not a TUI
-runtime authorization guard.
+runtime authorization guard. The TUI's own guard is its session:
+
+- Before every session it reads `/organizations` with the active credential and
+  enables writes only if the credential sees exactly one organization (complete
+  answer, matching the profile's `org_id` when set). A credential that sees
+  several organizations is read-only in the TUI, even with `org_id` set.
+- A `read_only` profile role is enforced at the session on every write path, not
+  just by hiding keys.
+- Switching profile inside the TUI is for that session only and never changes
+  `active_profile`; it is refused when `--org`, `JC_PROFILE`, an API key, org or
+  host override fixes the identity.
+
+Details: README, "Interactive TUI".
 
 ## Authentication
 

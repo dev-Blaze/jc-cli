@@ -131,9 +131,6 @@ func (s *AppleMDMPoliciesListScreen) Title() string { return "Apple MDM Custom P
 
 func (s *AppleMDMPoliciesListScreen) TextInputActive() bool { return s.list.Filtering() }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPoliciesListScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // SafeToLeave: the only work in flight is a read, so leaving just drops it.
 func (s *AppleMDMPoliciesListScreen) SafeToLeave() bool { return true }
 

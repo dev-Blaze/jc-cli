@@ -11,29 +11,6 @@ type Screen interface {
 	Title() string
 }
 
-// HelpProvider is an optional interface a Screen can implement to contribute
-// its own keys to the status bar.
-//
-// The bar was a fixed string chosen only by nav depth, so a key that exists on
-// one screen — n to create on a list, t for an AD's translation rules — was
-// never advertised anywhere the operator looks. Screens that put a hint in
-// their own body were working around that, and only the ones that remembered.
-type HelpProvider interface {
-	// HelpKeys returns "key:action" pairs for this screen, already joined.
-	// Empty means the screen adds nothing.
-	HelpKeys() string
-}
-
-// StandardKeysProvider declares which of the standard keys (filter, sort,
-// copy, export, all fields, refresh) a screen handles, as "key:action" pairs
-// already joined — only those: App adds esc:back before them and ?:help
-// after, and a screen's own keys belong in HelpKeys. A screen without it is
-// offered only esc and ?: the footer used to advertise all six on every
-// screen, including forms and menus that handle none of them.
-type StandardKeysProvider interface {
-	StandardKeys() string
-}
-
 // NavStack manages a stack of screens with browser-like navigation.
 type navFrame struct {
 	screen Screen

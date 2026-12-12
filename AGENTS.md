@@ -286,6 +286,74 @@ jc bundle apply windows-stig-cat1 --group "Corp Windows" --plan
 # in the bundle header).
 ```
 
+## TUI (`jc tui`, `internal/tui`)
+
+Read `docs/solutions/design-patterns/tui-session-layout-and-bindings-2026-12-10.md`
+before changing the shell, a screen or a key. User-facing behaviour (keys, org check,
+roles, pins) is in README "Interactive TUI"; the migration table is in CHANGELOG.md.
+
+**Layers.** `tui` (shell: `App`, `NavStack`, registry, routing, bindings) imports
+`component`, `style`, `session`, `fetch`, `binding`; it never imports `screen` or `cmd`.
+`cmd/tui*.go` assembles everything and injects the screen constructors, the command
+class lookup, the recipe runner and the terminal hooks. `style` is a leaf.
+
+**Registering a screen.** The registry (`tui.BuildRegistry`, `internal/tui/registry.go`)
+is the only route table. A resource with a list endpoint or `ListFunc` opens the generic
+list; an area with its own screen is added to `bespokeScreens` in
+`screen/destination.go`; a group is a `SubMenu`. Home, sub-menus, the command palette and
+pins all open screens through `screen.DestinationResolver`; never add a second list of
+areas or a hand-rolled push. A new concrete screen type must also be listed in
+`uxReachScreens` (`screen/uxreach_test.go`) and get a case in `uxbCases()`
+(`screen/uxreach_test.go`): the manifest test fails otherwise. Add a golden state in
+`screen/t71_golden_test.go` when the screen introduces a new layout.
+
+**Net sizes.** The shell renders its header and footer, measures their real height
+(`tui.BodyBounds`) and sends each screen a `tea.WindowSizeMsg` holding the *net* body size
+on mount, push, replace, pop and resize. A screen sizes to that message and keeps its own
+local headings inside it; it never subtracts a guess for the shell's chrome. A zero
+dimension means "unknown", not "tiny". The shell clips the body as a last resort, so a
+screen must fit by itself (`t71Check` fails on a screen that relies on the clip).
+Measure by display cells (`ansi.StringWidth`, `cellTrunc`), never `len`.
+
+**Enabled bindings.** A screen implements `Bindings() []binding.Binding`. A binding has a
+`Key` (`key.Binding` with its help text), `Group`, `Priority`, `Enabled` (a predicate of the
+current mode) and `Handler`. The same enabled set drives dispatch, the footer and the F1
+modal (`tui.BindingMap`), so a visible hint is a working key. Use `adv` (advertised) and
+`hid` (works, not advertised: aliases, teachers) from `screen/t36_bindings.go`; never write
+a "key:action" string by hand. Report input modes through `TextInputActive()`,
+`Confirming()`, `Busy()`, `Dirty()` and `SafeToLeave()`: in text and confirm modes the shell
+passes letters through and refuses leaving. Key contract: `tui.ContractKeyMap`.
+`TestUXBindings` presses every advertised key; a new screen state needs a fixture case.
+
+**Mounted message routing.** Every mounted frame has a never-reused `FrameScope` (session
+epoch plus id). The shell scopes every command a frame returns, so a result is delivered to
+the frame that asked for it even when another screen covers it, and is dropped once it was
+unmounted or its session ended. A covered frame may update its data but cannot push, pop or
+launch an editor. Do not broadcast messages to all frames, do not mutate a model from a
+goroutine, and tag anything sent with `tea.Program.Send` (`scope.Wrap`). Release timers and
+pipes in `Dispose`; pause polling in `Cover`.
+
+**Authorization.** A session (`session.Session`) is an immutable snapshot of profile, org,
+role, hosts, the shared `fetch.Fetcher` and the command-class lookup. A screen starts with
+`fetch.NewDetachedFetcher()` (it cannot reach a tenant) and takes the session's fetcher in
+`SetSession`, which the shell calls before `Init` on every mount; `fetch.NewFetcher()` in
+a screen is a build-failing source check. Every tenant write goes through a
+`session.Action` (argv, targets, payload) that the session checks (unknown or unclassified
+command, read_only role and `WritesBlocked` all fail closed), is shown as a
+`session.Plan` in the confirm component and executes once (`Plan.Execute`). The `fetch`
+mutation helpers take the guard; `TestUXContractEveryWriteSinkIsGuarded` and
+`TestWriteGuardMatrix` list every sink. A read-only reason must reach the operator
+("Write blocked by profile ..."). Never call `NewRootCmd()` or write viper keys while the
+TUI runs: a profile switch ends the program and `runTUILoop` builds a fresh session and App.
+
+**Tests.** `screen/uxfixture_test.go` is the offline harness (in-memory transport, temp
+HOME, faked clipboard/editor/bookmarks, held completions). `t71_fit_test.go` asserts
+`App.View` fit and visibility over every registered destination and every fixture case;
+`t71_golden_test.go` compares `testdata/ux-final/` strictly (update only after reading the
+diff: `UX_FINAL_REVIEWED=1 go test ./internal/tui/screen -run TestT71Golden -ux-final-update`).
+`testdata/ux-before/` is history and never rewritten (`-update` would; a digest test stops it).
+`internal/tui/uxintegration_test.go` keeps the removed legacy layer removed.
+
 ## Global flags reference
 
 | Flag | Short | Description |

@@ -211,7 +211,7 @@ func TestT42NoRecomputeOnFrameOrCursor(t *testing.T) {
 		_ = d.View()
 		_ = l.View()
 		_ = l.Bindings()
-		l.HelpKeys()
+		hints(l.Bindings())
 	}
 	d.Key("j", "j", "k", "down", "up")
 	if l.rebuilds != n {

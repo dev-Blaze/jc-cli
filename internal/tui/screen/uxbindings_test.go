@@ -92,7 +92,6 @@ func uxbMountOn(e *uxEnv, w, h int, sess *session.Session, subject tui.Screen, a
 	}
 	e.injectFetcher(root)
 	app := tui.NewApp(root, sess)
-	app.NewHelpScreen = func() tui.Screen { return NewHelpScreen() }
 	InstallPalette(app, entries, sess, nil)
 	app.InstallGlobal(binding.Binding{Key: tui.ContractKeyMap.Dashboard, Group: "Global", Priority: 12, Enabled: app.BrowseMode, Handler: func() tea.Cmd {
 		return func() tea.Msg { return tui.PushScreenMsg{Screen: NewDashboardScreen()} }

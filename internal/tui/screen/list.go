@@ -96,7 +96,7 @@ func NewListScreen(entry tui.ResourceEntry) *ListScreen {
 		entry:     entry,
 		filterBar: component.NewFilterBar(),
 		spinner:   s,
-		fetcher:   fetch.NewFetcher(),
+		fetcher:   fetch.NewDetachedFetcher(),
 		now:       time.Now,
 	}
 	for _, f := range entry.Schema.Fields {
@@ -698,9 +698,6 @@ func (l *ListScreen) openDetail() tea.Cmd {
 	}
 }
 
-// HelpKeys is the footer projection of Bindings ("key:action" pairs).
-func (l *ListScreen) HelpKeys() string { return hints(l.Bindings()) }
-
 // Confirming reports the export format prompt, which owns the next key.
 func (l *ListScreen) Confirming() bool {
 	return l.exporting || (l.bulk != nil && l.bulk.phase != bulkRun)
@@ -1108,7 +1105,13 @@ func (l *ListScreen) View() string {
 		h := max(1, l.height-len(out)-1-map[bool]int{true: 2, false: 0}[l.exporting])
 		out = append(out, l.body(h))
 	}
-	out = append(out, l.statusLine())
+	// An empty status row is "" in every look: styled, it would be an escape-only
+	// line that the shell's trailing trim keeps in colour and drops in mono.
+	status := l.statusLine()
+	if ansi.Strip(status) == "" {
+		status = ""
+	}
+	out = append(out, status)
 	if l.exporting {
 		scope, partial := l.exportScope()
 		head := style.Help.Render(fit("Export: "+scope, l.width))

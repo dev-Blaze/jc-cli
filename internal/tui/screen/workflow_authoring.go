@@ -251,9 +251,6 @@ func (s *WorkflowAuthoringScreen) Dirty() bool {
 	return false
 }
 
-// HelpKeys mirrors the stage footer, derived from Bindings.
-func (s *WorkflowAuthoringScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *WorkflowAuthoringScreen) Init() tea.Cmd {
 	s.input.Focus()
 	return tea.Batch(style.SpinTick(s.spinner), textinput.Blink)

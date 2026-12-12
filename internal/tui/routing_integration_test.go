@@ -28,7 +28,7 @@ func TestRoutingListHelpDelayedResult(t *testing.T) {
 	init := app.Init()
 	batch := init().(tea.BatchMsg)
 	_, _ = app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	_, _ = app.Update(tui.PushScreenMsg{Screen: screen.NewHelpScreen()})
+	_, _ = app.Update(tui.PushScreenMsg{Screen: screen.NewSubMenuScreen("Cover", nil)})
 	// Run the fetch child, keeping its result until the overlay is mounted.
 	msg := batch[1]()
 	_, cmd := app.Update(msg)

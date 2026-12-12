@@ -52,11 +52,6 @@ func t51Sized[T any](pl *component.PickList[T], w, h, chrome int) {
 	pl.Width, pl.Height = max(w, 0), max(h-chrome, 0)
 }
 
-// t51Head is one styled, cell-bounded line.
-func t51Head(st lipgloss.Style, s string, w int) string {
-	return st.Render(cellTrunc(safe(s), w))
-}
-
 // t51Wrapped wraps s to at most n styled lines of w cells; the last is cut with an ellipsis.
 func t51Wrapped(st lipgloss.Style, s string, w, n int) []string {
 	lines := wrapCells(s, w)

@@ -743,7 +743,7 @@ func (h *HomeScreen) titleLine() string { return style.Title.Render("JumpCloud T
 // viewFilterMode renders the single-column filtered list.
 func (h *HomeScreen) viewFilterMode() string {
 	w := h.layoutWidth()
-	h.filter.Width = max(10, w-4)
+	h.filter.Width = max(10, w-5) // "/ " + prompt + text + cursor must stay within w
 	head := []string{h.titleLine(), style.Focus.Render("/") + " " + h.filter.View()}
 
 	var body []string

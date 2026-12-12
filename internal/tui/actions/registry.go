@@ -202,13 +202,6 @@ func (r *Registry) drop(e *entry) {
 	}
 }
 
-// claim consumes the token: after it returns, no later call can find e.
-func (r *Registry) claim(e *entry) {
-	r.mu.Lock()
-	r.drop(e)
-	r.mu.Unlock()
-}
-
 var errNotIssued = errors.New("plan was not issued by this provider, or was already used")
 
 func (r *Registry) execute(ctx context.Context, p *session.Plan) (Result, error) {

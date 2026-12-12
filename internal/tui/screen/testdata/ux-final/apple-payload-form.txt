@@ -1,0 +1,129 @@
+# state: apple-payload-form
+# witnesses: Apple payload form: net-sized window, section headers count as two rows
+# golden: compared strictly; rewrite only with UX_FINAL_REVIEWED=1 -ux-final-update after review
+
+## 80x24 focus=- profile=mono
+frame: lines 24/24 | widest 80/80 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Author: com.apple.wifi.managed
+Payload: com.apple.wifi.managed — Wi-Fi
+▸ Policy name: e.g. Wi-Fi (MDM)
+
+
+Optional
+────────
+    AutoJoin                    [x]
+    SSID_STR                    (empty)
+    HIDDEN_NETWORK              [ ]
+    ProxyType                   [None]  Manual  Auto
+    EncryptionType              WEP  WPA  WPA2  WPA3  [Any]  None
+    Password                    (empty)
+    PayloadCertificateUUID      (empty)
+    DisplayedOperatorName       (empty)
+    DomainName                  (empty)
+    ServiceProviderRoamingEna…  [ ]
+    IsHotspot                   [ ]
+    HESSID                      (empty)
+    CaptiveBypass               [ ]
+    EnableIPv6                  [x]
+  … 20 more below
+────────────────────────────────────────────────────────────────────────────────
+ctrl+s:review  tab:next  shift+tab:prev  ctrl+e:editor  esc:cancel  F1:help
+--- end ---
+
+## 100x30 focus=- profile=mono
+frame: lines 30/30 | widest 100/100 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Author: com.apple.wifi.managed
+Payload: com.apple.wifi.managed — Wi-Fi
+▸ Policy name: e.g. Wi-Fi (MDM)
+
+
+Optional
+────────
+    AutoJoin                          [x]
+    SSID_STR                          (empty)
+    HIDDEN_NETWORK                    [ ]
+    ProxyType                         [None]  Manual  Auto
+    EncryptionType                    WEP  WPA  WPA2  WPA3  [Any]  None
+    Password                          (empty)
+    PayloadCertificateUUID            (empty)
+    DisplayedOperatorName             (empty)
+    DomainName                        (empty)
+    ServiceProviderRoamingEnabled     [ ]
+    IsHotspot                         [ ]
+    HESSID                            (empty)
+    CaptiveBypass                     [ ]
+    EnableIPv6                        [x]
+    TLSCertificateRequired            [ ]
+    ProxyServer                       (empty)
+    ProxyServerPort                   (empty)
+    ProxyUsername                     (empty)
+    ProxyPassword                     (empty)
+    ProxyPACURL                       (empty)
+  … 14 more below
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ctrl+s:review  tab:next  shift+tab:prev  ctrl+e:editor  esc:cancel  F1:help
+--- end ---
+
+## 200x50 focus=- profile=mono
+frame: lines 42/50 | widest 200/200 | footer-lines 1 | flags: -
+--- frame ---
+jc  ops  Acme Corp  us  Home › Author: com.apple.wifi.managed
+Payload: com.apple.wifi.managed — Wi-Fi
+▸ Policy name: e.g. Wi-Fi (MDM)
+
+
+Optional
+────────
+    AutoJoin                          [x]
+    SSID_STR                          (empty)
+    HIDDEN_NETWORK                    [ ]
+    ProxyType                         [None]  Manual  Auto
+    EncryptionType                    WEP  WPA  WPA2  WPA3  [Any]  None
+    Password                          (empty)
+    PayloadCertificateUUID            (empty)
+    DisplayedOperatorName             (empty)
+    DomainName                        (empty)
+    ServiceProviderRoamingEnabled     [ ]
+    IsHotspot                         [ ]
+    HESSID                            (empty)
+    CaptiveBypass                     [ ]
+    EnableIPv6                        [x]
+    TLSCertificateRequired            [ ]
+    ProxyServer                       (empty)
+    ProxyServerPort                   (empty)
+    ProxyUsername                     (empty)
+    ProxyPassword                     (empty)
+    ProxyPACURL                       (empty)
+    ProxyPACFallbackAllowed           [ ]
+    DisableAssociationMACRandomizat…  [ ]
+    AllowJoinBeforeFirstUnlock        [ ]
+
+
+Complex types: ctrl+e opens the editor to set them
+──────────────────────────────────────────────────
+    EAPClientConfiguration            (dictionary: complex, set via editor)
+    RoamingConsortiumOIs              (array: complex, set via editor)
+    NAIRealmNames                     (array: complex, set via editor)
+    MCCAndMNCs                        (array: complex, set via editor)
+    QoSMarkingPolicy                  (dictionary: complex, set via editor)
+    SetupModes                        (array: complex, set via editor)
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ctrl+s:review  tab:next  shift+tab:prev  ctrl+e:editor  esc:cancel  F1:help
+--- end ---
+
+## style signature 100x30 (stripped text equals mono: checked)
+  dark:
+    fg: #22d3ee #6b7180 #9ca3af #a78bfa ansi256:240
+    bg: -
+    attrs: bold reverse
+  light:
+    fg: #0e7490 #4b5563 #5b20b6 #6b7180 ansi256:240
+    bg: -
+    attrs: bold reverse
+  differ: true
+
+## side-effects (recorded fakes)
+dropped cursor.initialBlinkMsg
+net GET /api/organizations
