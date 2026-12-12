@@ -13,6 +13,7 @@ import (
 
 	"github.com/TheJumpCloud/jc-cli/internal/api"
 	"github.com/TheJumpCloud/jc-cli/internal/tui/fetch"
+	"github.com/TheJumpCloud/jc-cli/internal/tui/safetext"
 )
 
 // Destination carries navigation intent without depending on a screen.
@@ -245,6 +246,23 @@ func sanitizeURL(s string) string {
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// SanitizeTargets is the display form of plan targets: object IDs and names, not
+// command-line words. A name may hold spaces and may look like a flag, so none
+// of SanitizeArgv's rules apply (hide an argument with a space, hide the value
+// after a secret-looking flag). Terminal text is stripped, and a URL loses its
+// credentials and secret query values. Never use it for execution.
+func SanitizeTargets(targets []string) []string {
+	out := make([]string, len(targets))
+	for i, t := range targets {
+		t = safetext.Text(t)
+		if strings.Contains(t, "://") {
+			t = sanitizeURL(t)
+		}
+		out[i] = t
+	}
+	return out
 }
 
 // SanitizeArgv returns a display-only copy; never use it for execution.
