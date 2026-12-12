@@ -90,6 +90,9 @@ func TestT64LaunchOrgAttribution(t *testing.T) {
 		want    string // "" = writable
 	}{
 		{"matched positive control", "a", "", nil, ""},
+		{"complete page", "a", `{"results":[{"_id":"org-a"}],"totalCount":1}`, nil, ""},
+		{"partial page", "a", `{"results":[{"_id":"org-a"}],"totalCount":57}`, nil, "could not be verified"},
+		{"invalid count", "a", `{"results":[{"_id":"org-a"}],"totalCount":null}`, nil, "could not be verified"},
 		{"matched single org without org_id", "c", `{"results":[{"_id":"x1"}]}`, nil, ""},
 		{"configured id is not what the key sees", "a", `{"results":[{"_id":"org-z"}]}`, nil, "org_id org-a is not the credential's organization org-z"},
 		{"ambiguous multiple orgs, no org_id", "c", "", nil, "sees 2 organizations"},

@@ -296,9 +296,20 @@ func probeVisibleOrgs() ([]string, error) {
 
 func parseOrgIDs(data []byte) ([]string, error) {
 	var w struct {
-		Results []api.Organization `json:"results"`
+		Results    []api.Organization `json:"results"`
+		TotalCount json.RawMessage    `json:"totalCount"`
 	}
-	if json.Unmarshal(data, &w) == nil && w.Results != nil {
+	if err := json.Unmarshal(data, &w); err != nil {
+		return nil, fmt.Errorf("unrecognized /organizations response")
+	}
+	// A single row on a partial page does not establish a single tenant.
+	if w.TotalCount != nil {
+		var count *int
+		if json.Unmarshal(w.TotalCount, &count) != nil || count == nil || w.Results == nil || *count != len(w.Results) {
+			return nil, fmt.Errorf("invalid or incomplete /organizations response")
+		}
+	}
+	if w.Results != nil {
 		ids := make([]string, len(w.Results))
 		for i, o := range w.Results {
 			ids[i] = o.ID
