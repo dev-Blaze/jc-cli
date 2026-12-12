@@ -120,8 +120,9 @@ func (s *DirectoriesListScreen) Init() tea.Cmd {
 }
 
 func (s *DirectoriesListScreen) loadCmd() tea.Cmd {
+	newV2 := newV2ClientForDirectories // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForDirectories()
+		client, err := newV2()
 		if err != nil {
 			return loadDirectoriesMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}

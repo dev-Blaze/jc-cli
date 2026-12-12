@@ -111,8 +111,9 @@ func (s *PatchPoliciesListScreen) Init() tea.Cmd {
 // Client-side filtering — same rationale as the MDM policy lists: no
 // template-name filter server-side, and policy counts are small.
 func (s *PatchPoliciesListScreen) loadCmd() tea.Cmd {
+	newV2 := newV2ClientForPatchPolicies // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForPatchPolicies()
+		client, err := newV2()
 		if err != nil {
 			return loadPatchPoliciesMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}
@@ -300,8 +301,9 @@ func (s *PatchPolicyDetailScreen) Init() tea.Cmd {
 
 func (s *PatchPolicyDetailScreen) loadCmd() tea.Cmd {
 	id := s.row.ID
+	newV2 := newV2ClientForPatchPolicies // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForPatchPolicies()
+		client, err := newV2()
 		if err != nil {
 			return loadPatchPolicyDetailMsg{err: err}
 		}

@@ -133,8 +133,9 @@ func (s *WindowsMDMPoliciesListScreen) Init() tea.Cmd {
 // Client-side filtering: the v2 API has no template-name prefix filter and
 // custom-policy counts are dozens, not thousands.
 func (s *WindowsMDMPoliciesListScreen) loadCmd() tea.Cmd {
+	newV2 := newV2ClientForWindowsMDM // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForWindowsMDM()
+		client, err := newV2()
 		if err != nil {
 			return loadWindowsPoliciesMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}
@@ -294,8 +295,9 @@ func (s *WindowsMDMPoliciesListScreen) open(row windowsPolicyRow) tea.Cmd {
 // catalog for row rehydration, all in one goroutine so the screen gets exactly
 // one terminal message per drill-in.
 func (s *WindowsMDMPoliciesListScreen) decodeCmd(id string, gen int) tea.Cmd {
+	newV2 := newV2ClientForWindowsMDM // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForWindowsMDM()
+		client, err := newV2()
 		if err != nil {
 			return decodeWindowsPolicyMsg{gen: gen, err: fmt.Errorf("building v2 client: %w", err)}
 		}

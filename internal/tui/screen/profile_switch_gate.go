@@ -41,8 +41,12 @@ var (
 // GateClients routes every client factory in this package through g: building a
 // client, and each request it sends, is tracked work that g can cancel and join.
 // It always wraps the startup factories, never an earlier wrapper, so calling it
-// once per session does not nest. The returned func restores the originals.
-// Call it before the program runs; it writes package variables.
+// once per session does not nest. The returned func restores the originals; call
+// it only when the TUI exits, not between sessions, or a late command of the old
+// session would read the ungated factory. A command must capture the factory it
+// uses when it is created (see the screens' loadCmd), never read the variable
+// when it runs: by then the variable is the next session's. Call GateClients
+// before the program runs; it writes package variables.
 func GateClients(g *session.Gate) (restore func()) {
 	for _, s := range v1Slots {
 		*s.p = g.V1(s.orig)

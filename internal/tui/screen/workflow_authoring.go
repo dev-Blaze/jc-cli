@@ -455,6 +455,7 @@ func (s *WorkflowAuthoringScreen) createCmd() tea.Cmd {
 	action, _ := s.workflowAction()
 	authorization, currentSession := s.authorization, s.session
 	s.authorization = nil
+	newV2 := newV2ClientForWorkflowAuthoring // this session's gated factory, fixed now
 	return func() tea.Msg {
 		if err := authorization.Consume(currentSession, action); err != nil {
 			return wfAuthorCreatedMsg{err: err}
@@ -463,7 +464,7 @@ func (s *WorkflowAuthoringScreen) createCmd() tea.Cmd {
 		if err := json.Unmarshal(action.Plan, &body); err != nil {
 			return wfAuthorCreatedMsg{err: err}
 		}
-		client, err := newV2ClientForWorkflowAuthoring()
+		client, err := newV2()
 		if err != nil {
 			return wfAuthorCreatedMsg{err: err}
 		}

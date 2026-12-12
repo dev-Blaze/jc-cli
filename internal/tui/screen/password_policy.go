@@ -259,8 +259,9 @@ func (s *PasswordPolicyScreen) loadCmd() tea.Cmd {
 	if s.session != nil {
 		sessionOrg = s.session.OrgID()
 	}
+	newV1, newV2 := newV1ClientForPasswordPolicy, newV2ClientForPasswordPolicy // this session's gated factories, fixed now
 	return func() tea.Msg {
-		client, err := newV1ClientForPasswordPolicy()
+		client, err := newV1()
 		if err != nil {
 			return ppLoadedMsg{err: fmt.Errorf("building v1 client: %w", err)}
 		}
@@ -280,15 +281,15 @@ func (s *PasswordPolicyScreen) loadCmd() tea.Cmd {
 			return ppLoadedMsg{err: err}
 		}
 		msg := ppLoadedMsg{orgID: id, orgName: name, settings: settings, base: canonicalAny(settings)}
-		msg.groupPolicies, msg.groupErr = loadGroupPolicies(ctx)
+		msg.groupPolicies, msg.groupErr = loadGroupPolicies(ctx, newV2)
 		return msg
 	}
 }
 
 // loadGroupPolicies reads the V2 group-bound policies. Its failure is
 // reported separately so the org default stays usable on its own.
-func loadGroupPolicies(ctx context.Context) ([]pwpolicy.ListItem, error) {
-	client, err := newV2ClientForPasswordPolicy()
+func loadGroupPolicies(ctx context.Context, newV2 v2Factory) ([]pwpolicy.ListItem, error) {
+	client, err := newV2()
 	if err != nil {
 		return nil, fmt.Errorf("building v2 client: %w", err)
 	}
@@ -440,11 +441,12 @@ func (s *PasswordPolicyScreen) execute(a session.Action) tea.Cmd {
 	s.result = nil
 	orgID, base, changed := s.orgID, s.base, s.changedKeys()
 	var spent atomic.Bool
+	newV1 := newV1ClientForPasswordPolicy // this session's gated factory, fixed now
 	return tea.Batch(style.SpinTick(s.spinner), func() tea.Msg {
 		if !spent.CompareAndSwap(false, true) {
 			return ppSavedMsg{err: errors.New("write already submitted")}
 		}
-		return writePasswordPolicy(a, orgID, base, changed)
+		return writePasswordPolicy(a, orgID, base, changed, newV1)
 	})
 }
 
@@ -452,12 +454,12 @@ func (s *PasswordPolicyScreen) execute(a session.Action) tea.Cmd {
 // was consumed by the confirmation). The live settings must still equal what the
 // operator reviewed, because the PUT replaces the whole object, and the result
 // is read back: a 2xx is not proof the change landed.
-func writePasswordPolicy(a session.Action, orgID string, base []byte, changed map[string]any) ppSavedMsg {
+func writePasswordPolicy(a session.Action, orgID string, base []byte, changed map[string]any, newV1 v1Factory) ppSavedMsg {
 	var body map[string]any
 	if err := json.Unmarshal(a.Plan, &body); err != nil {
 		return ppSavedMsg{err: err}
 	}
-	client, err := newV1ClientForPasswordPolicy()
+	client, err := newV1()
 	if err != nil {
 		return ppSavedMsg{err: err}
 	}

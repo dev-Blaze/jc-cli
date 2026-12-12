@@ -106,8 +106,9 @@ func mfaUsersKey() fetch.PageKey {
 
 func (s *MFAOverviewScreen) loadOpt(refresh bool) tea.Cmd {
 	cache := s.fetcher
+	newV1 := newV1ClientForMFAOverview // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV1ClientForMFAOverview()
+		client, err := newV1()
 		if err != nil {
 			return mfaOverviewLoadedMsg{err: fmt.Errorf("building v1 client: %w", err)}
 		}

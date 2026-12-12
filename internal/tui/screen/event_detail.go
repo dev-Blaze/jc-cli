@@ -225,8 +225,9 @@ func (e *EventDetailScreen) triggerExplain() tea.Cmd {
 		e.viewport.GotoBottom()
 	}
 
+	newAsk := newAskClientFunc // this session's gated factory, fixed now
 	return tea.Batch(style.SpinTick(e.spinner), func() tea.Msg {
-		client, err := newAskClientFunc()
+		client, err := newAsk()
 		if err != nil {
 			return ExplainResultMsg{Generation: gen, Err: err, Setup: true}
 		}

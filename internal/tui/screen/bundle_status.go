@@ -57,8 +57,9 @@ func (s *BundleStatusScreen) Init() tea.Cmd {
 
 func (s *BundleStatusScreen) statusCmd() tea.Cmd {
 	b := s.bundle
+	newV2 := newV2ClientForBundles // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForBundles()
+		client, err := newV2()
 		if err != nil {
 			return bundleStatusMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}

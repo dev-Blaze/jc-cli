@@ -53,6 +53,7 @@ func windowsWriteCmd(sess *session.Session, a session.Action, seq int, editID st
 	resolve func(context.Context, *api.V2Client) (windows_mdm.CustomTemplate, error),
 	body func(windows_mdm.CustomTemplate) map[string]any) tea.Cmd {
 	var spent atomic.Bool
+	newV2 := newV2ClientForWindowsMDM // this session's gated factory, fixed now
 	return func() tea.Msg {
 		if !spent.CompareAndSwap(false, true) {
 			return windowsMDMCreateMsg{seq: seq, err: errors.New("write already submitted")}
@@ -60,7 +61,7 @@ func windowsWriteCmd(sess *session.Session, a session.Action, seq int, editID st
 		if err := sess.Check(a); err != nil {
 			return windowsMDMCreateMsg{seq: seq, err: err}
 		}
-		client, err := newV2ClientForWindowsMDM()
+		client, err := newV2()
 		if err != nil {
 			return windowsMDMCreateMsg{seq: seq, err: fmt.Errorf("building v2 client: %w", err)}
 		}

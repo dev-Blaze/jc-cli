@@ -127,8 +127,9 @@ func (s *BundleApplyScreen) Init() tea.Cmd { return textinput.Blink }
 // plan — all read-only tenant calls.
 func (s *BundleApplyScreen) planCmd(group string) tea.Cmd {
 	b := s.bundle
+	newV2 := newV2ClientForBundles // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForBundles()
+		client, err := newV2()
 		if err != nil {
 			return bundlePlanMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}
@@ -185,6 +186,7 @@ func (s *BundleApplyScreen) executeCmd() tea.Cmd {
 	authorization, currentSession := s.authorization, s.session
 	plan, b, reviewed := s.plan, s.bundle, s.reviewed
 	s.authorization = nil
+	newV2 := newV2ClientForBundles // this session's gated factory, fixed now
 	return func() tea.Msg {
 		action, _, err := planAction(b, plan)
 		if err != nil {
@@ -193,7 +195,7 @@ func (s *BundleApplyScreen) executeCmd() tea.Cmd {
 		if err := authorization.Consume(currentSession, action); err != nil {
 			return bundleApplyDoneMsg{err: err}
 		}
-		client, err := newV2ClientForBundles()
+		client, err := newV2()
 		if err != nil {
 			return bundleApplyDoneMsg{err: fmt.Errorf("building v2 client: %w", err)}
 		}

@@ -170,8 +170,9 @@ func canonicalJSON(raw []byte) []byte {
 }
 
 func (s *DeviceSettingsScreen) loadCmd() tea.Cmd {
+	newV2 := newV2ClientForDeviceSettings // this session's gated factory, fixed now
 	return func() tea.Msg {
-		client, err := newV2ClientForDeviceSettings()
+		client, err := newV2()
 		if err != nil {
 			return dsLoadedMsg{err: err}
 		}
@@ -423,11 +424,12 @@ func (s *DeviceSettingsScreen) execute(a session.Action) tea.Cmd {
 	s.result = nil
 	sess, signRaw, syncRaw := s.session, s.signRaw, s.syncRaw
 	var spent atomic.Bool
+	newV2 := newV2ClientForDeviceSettings // this session's gated factory, fixed now
 	return tea.Batch(style.SpinTick(s.spinner), func() tea.Msg {
 		if !spent.CompareAndSwap(false, true) {
 			return dsSavedMsg{err: errors.New("write already submitted")}
 		}
-		return writeDeviceSettings(sess, w.parts, signRaw, syncRaw)
+		return writeDeviceSettings(sess, w.parts, signRaw, syncRaw, newV2)
 	})
 }
 
@@ -435,7 +437,7 @@ func (s *DeviceSettingsScreen) execute(a session.Action) tea.Cmd {
 // authorized before the first is sent and the live values must still match what
 // was reviewed, so a refusal or a concurrent change writes nothing; after that a
 // failed PUT stops the rest and the result says exactly what was applied.
-func writeDeviceSettings(sess *session.Session, parts []dsPart, signRaw, syncRaw []byte) dsSavedMsg {
+func writeDeviceSettings(sess *session.Session, parts []dsPart, signRaw, syncRaw []byte, newV2 v2Factory) dsSavedMsg {
 	auths := make([]*session.Authorization, len(parts))
 	for i, p := range parts {
 		a, err := sess.Authorize(p.action)
@@ -444,7 +446,7 @@ func writeDeviceSettings(sess *session.Session, parts []dsPart, signRaw, syncRaw
 		}
 		auths[i] = a
 	}
-	client, err := newV2ClientForDeviceSettings()
+	client, err := newV2()
 	if err != nil {
 		return dsSavedMsg{err: err}
 	}
