@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/TheJumpCloud/jc-cli/internal/tui"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 // t54States are the dashboard, settings and MFA states whose advertised keys
@@ -144,43 +143,27 @@ func TestT54BindingsFollowState(t *testing.T) {
 
 // F2 on the dashboard does not push a second dashboard; c reaches settings with
 // its migration flash through the bindings alone (no shell special case).
+// F2 on the dashboard and the old c key, through the real App: the operator
+// sees the flash in the footer, not just a FlashMsg in a command stream.
 func TestT54F2AndCAliasThroughBindings(t *testing.T) {
-	newUXEnv(t)
-	d := NewDashboardScreen()
-	bm := tui.BindingMap(d.Bindings())
-	cmd, ok := bm.Dispatch(tea.KeyMsg{Type: tea.KeyF2})
-	if !ok {
-		t.Fatal("f2 is not handled by the dashboard")
+	e := newUXEnv(t)
+	uxbRoutes(e)
+	r := uxbMountOn(e, 100, 30, uxbSession(""), NewDashboardScreen(), false)
+	depth := r.depth
+	r.d.Key("f2")
+	r.d.Settle()
+	if got := uxFooter(r.d.View()); !strings.Contains(got, "Already on the dashboard") {
+		t.Errorf("f2 on the dashboard shows no flash in the footer: %q", got)
 	}
-	if f, isFlash := cmd().(tui.FlashMsg); !isFlash || !strings.Contains(f.Text, "Already on the dashboard") {
-		t.Errorf("f2 -> %T", cmd())
+	if r.depth != depth || uxbTypeName(r.top()) != "DashboardScreen" {
+		t.Errorf("f2 on the dashboard stacked another screen: depth %d top %s", r.depth, uxbTypeName(r.top()))
 	}
-	cmd, ok = bm.Dispatch(keyRune('c'))
-	if !ok {
-		t.Fatal("c is not handled")
+	r.d.Key("c")
+	r.d.Settle()
+	if uxbTypeName(r.top()) != "DashboardConfigScreen" {
+		t.Fatalf("c opened %s, want the dashboard settings", uxbTypeName(r.top()))
 	}
-	var pushed, flashed bool
-	var walk func(c tea.Cmd)
-	walk = func(c tea.Cmd) {
-		if c == nil {
-			return
-		}
-		msg := c()
-		if kids, ok := uxChildren(msg); ok { // tea.BatchMsg or tea.sequenceMsg
-			for _, k := range kids {
-				walk(k)
-			}
-			return
-		}
-		switch m := msg.(type) {
-		case tui.PushScreenMsg:
-			_, pushed = m.Screen.(*DashboardConfigScreen)
-		case tui.FlashMsg:
-			flashed = strings.Contains(m.Text, "moved to ,")
-		}
-	}
-	walk(cmd)
-	if !pushed || !flashed {
-		t.Errorf("c: pushed=%v flashed=%v", pushed, flashed)
+	if got := uxFooter(r.d.View()); !strings.Contains(got, "moved to ,") {
+		t.Errorf("c shows no migration flash in the footer: %q", got)
 	}
 }
