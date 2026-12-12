@@ -251,6 +251,10 @@ type uxEnv struct {
 	// Effects the harness fakes out, for assertions.
 	Clipboard []string
 	Bookmarks []string
+
+	// NoInject makes the driver leave screens alone: they must take their
+	// fetcher from the session the App attaches (T-7.1 session-path checks).
+	NoInject bool
 }
 
 func uxSwap[T any](t *testing.T, ptr *T, v T) {
@@ -371,6 +375,9 @@ var uxStampRe = regexp.MustCompile(`\d{8}-\d{6}`)
 // injectFetcher gives a screen the fake fetcher; screens without SetFetcher
 // take their client from the package seams installed above.
 func (e *uxEnv) injectFetcher(s any) {
+	if e.NoInject {
+		return
+	}
 	if f, ok := s.(interface{ SetFetcher(*fetch.Fetcher) }); ok {
 		f.SetFetcher(e.Net.Fetcher())
 	}

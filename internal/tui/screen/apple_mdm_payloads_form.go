@@ -859,7 +859,9 @@ func (s *AppleMDMPayloadsFormScreen) viewEdit(w int) string {
 		if focused {
 			focus = len(lines)
 		}
-		lines = append(lines, l)
+		// A section header renders as two lines (title and rule); the window
+		// budgets lines, not entries.
+		lines = append(lines, strings.Split(l, "\n")...)
 	}
 	add(mdmFocusMarker(s.focusIdx == 0)+cellTrunc("Policy name: "+s.nameInput.View(), w-2), s.focusIdx == 0)
 	add("", false)
