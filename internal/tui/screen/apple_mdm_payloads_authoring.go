@@ -508,7 +508,7 @@ func (s *AppleMDMPayloadsAuthoringScreen) View() string {
 
 	case authorStageEditing, authorStageValidating:
 		// $EDITOR has taken the terminal; nothing meaningful to draw.
-		return "Validating…"
+		return "Validating" + style.Glyphs().Ellipsis
 
 	case authorStageErrors, authorStageDeclined:
 		head := style.Error.Render(cellTrunc("Validation failed:", w))
@@ -525,7 +525,7 @@ func (s *AppleMDMPayloadsAuthoringScreen) View() string {
 		return style.Subtitle.Render(cellTrunc("Plan unavailable", w))
 
 	case authorStageCreating:
-		return strings.Join(wrapCells(fmt.Sprintf("%s Creating JumpCloud policy %q…", style.Glyphs().Spinner.Frames[0], safe(s.policyName)), w), "\n")
+		return strings.Join(wrapCells(fmt.Sprintf("%s Creating JumpCloud policy %q%s", style.Glyphs().Spinner.Frames[0], safe(s.policyName), style.Glyphs().Ellipsis), w), "\n")
 
 	case authorStageSuccess:
 		lines := []string{style.Success.Render("Policy created."), ""}

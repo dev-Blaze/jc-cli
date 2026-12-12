@@ -133,7 +133,7 @@ func (s *PatchPoliciesListScreen) loadCmd() tea.Cmd {
 				} `json:"template"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
-				return loadPatchPoliciesMsg{err: fmt.Errorf("policy %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
+				return loadPatchPoliciesMsg{err: fmt.Errorf("policy %d of %d did not decode: %w %s the list would be incomplete", i+1, len(result.Data), err, style.Glyphs().Dash)}
 			}
 			os, ok := patchPolicyTemplates[p.Template.Name]
 			if !ok {
@@ -395,7 +395,7 @@ func (s *PatchPolicyDetailScreen) layout() (w, h int) {
 
 func (s *PatchPolicyDetailScreen) View() string {
 	w, h := s.layout()
-	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s — %s (%s)", safe(s.row.Name), safe(s.row.OS), safe(s.row.Template)), w))
+	head := style.Subtitle.Render(cellTrunc(fmt.Sprintf("%s %s %s (%s)", safe(s.row.Name), style.Glyphs().Dash, safe(s.row.OS), safe(s.row.Template)), w))
 	body := max(h-1, 0)
 	switch {
 	case s.loading:

@@ -173,7 +173,7 @@ func (s *AppleMDMPoliciesListScreen) loadCmd() tea.Cmd {
 				} `json:"template"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
-				return loadPoliciesMsg{gen: gen, err: fmt.Errorf("policy %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
+				return loadPoliciesMsg{gen: gen, err: fmt.Errorf("policy %d of %d did not decode: %w %s the list would be incomplete", i+1, len(result.Data), err, style.Glyphs().Dash)}
 			}
 			if !strings.HasPrefix(p.Template.Name, customMDMTemplateFamilyPrefix) {
 				continue

@@ -76,7 +76,7 @@ func (s *WindowsMDMCSPShowScreen) lines() []string {
 			out = append(out, pad+l)
 		}
 	}
-	out = append(out, style.Subtitle.Render(ansi.Truncate(safe(st.Area+"/"+st.Name), w, "…")), "")
+	out = append(out, style.Subtitle.Render(ansi.Truncate(safe(st.Area+"/"+st.Name), w, ellipsis())), "")
 	add("OMA-URI: "+safe(st.URI), 2)
 	add("Format:  "+safe(st.Format), 2)
 	add("Scope:   "+safe(st.Scope), 2)
@@ -111,7 +111,7 @@ func (s *WindowsMDMCSPShowScreen) lines() []string {
 	if av := st.AllowedValues; av != nil {
 		switch {
 		case len(av.Enum) > 0:
-			out = append(out, "", style.SectionHeader.Render(ansi.Truncate(fmt.Sprintf("Allowed values (%s)", safe(av.Type)), w, "…")))
+			out = append(out, "", style.SectionHeader.Render(ansi.Truncate(fmt.Sprintf("Allowed values (%s)", safe(av.Type)), w, ellipsis())))
 			for _, e := range av.Enum {
 				add(fmt.Sprintf("%-8s %s", safe(e.Value), safe(e.Description)), 4)
 			}

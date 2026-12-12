@@ -153,7 +153,7 @@ func (s *WindowsMDMPoliciesListScreen) loadCmd() tea.Cmd {
 				} `json:"template"`
 			}
 			if err := json.Unmarshal(raw, &p); err != nil {
-				return loadWindowsPoliciesMsg{err: fmt.Errorf("policy %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
+				return loadWindowsPoliciesMsg{err: fmt.Errorf("policy %d of %d did not decode: %w %s the list would be incomplete", i+1, len(result.Data), err, style.Glyphs().Dash)}
 			}
 			if p.Template.Name != windows_mdm.TemplateNameOMAURI &&
 				p.Template.Name != windows_mdm.TemplateNameRegistry {
@@ -338,11 +338,11 @@ func (s *WindowsMDMPoliciesListScreen) View() string {
 	var out []string
 	switch {
 	case s.drilling:
-		head += " · decoding policy…"
+		head += " " + style.Glyphs().Sep + " decoding policy" + style.Glyphs().Ellipsis
 	case s.drillingError != "":
-		out = append(out, style.Error.Render(ansi.Truncate("Could not open policy: "+safe(s.drillingError), w, "…")))
+		out = append(out, style.Error.Render(ansi.Truncate("Could not open policy: "+safe(s.drillingError), w, ellipsis())))
 	}
-	out = append([]string{style.Subtitle.Render(ansi.Truncate(head, w, "…"))}, out...)
+	out = append([]string{style.Subtitle.Render(ansi.Truncate(head, w, ellipsis()))}, out...)
 	s.list.Width, s.list.Height = w, max(h-len(out), 1)
 	return strings.Join(append(out, s.list.View()), "\n")
 }

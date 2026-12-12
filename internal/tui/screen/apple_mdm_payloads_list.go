@@ -195,7 +195,7 @@ func (s *AppleMDMPayloadsListScreen) View() string {
 	}
 	head := ""
 	if s.loaded {
-		head = style.Subtitle.Render(cellTrunc(fmt.Sprintf("%d payloads · release %s", len(s.all), safe(s.release)), w))
+		head = style.Subtitle.Render(cellTrunc(fmt.Sprintf("%d payloads %s release %s", len(s.all), style.Glyphs().Sep, safe(s.release)), w))
 	}
 	chrome := 0
 	if head != "" {
@@ -234,5 +234,5 @@ func t51Dash() string {
 	if style.Glyphs().Focus == ">" {
 		return "-"
 	}
-	return "—"
+	return style.Glyphs().Dash
 }

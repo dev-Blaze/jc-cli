@@ -866,7 +866,7 @@ func (d *DetailScreen) HelpKeys() string { return hints(d.Bindings()) }
 func adTranslationRulesEntry(adID, domain string) tui.ResourceEntry {
 	name := "Translation Rules"
 	if domain != "" {
-		name += " — " + domain
+		name += " " + style.Glyphs().Dash + " " + domain
 	}
 	return tui.ResourceEntry{
 		Key:          "ad-translation-rules",

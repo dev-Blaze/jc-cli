@@ -136,7 +136,7 @@ func (s *DirectoriesListScreen) loadCmd() tea.Cmd {
 		for i, raw := range result.Data {
 			var obj map[string]any
 			if err := json.Unmarshal(raw, &obj); err != nil {
-				return loadDirectoriesMsg{err: fmt.Errorf("directory %d of %d did not decode: %w — the list would be incomplete", i+1, len(result.Data), err)}
+				return loadDirectoriesMsg{err: fmt.Errorf("directory %d of %d did not decode: %w %s the list would be incomplete", i+1, len(result.Data), err, style.Glyphs().Dash)}
 			}
 			name, _ := obj["name"].(string)
 			id, _ := obj["id"].(string)
@@ -165,7 +165,7 @@ func directoryRowHealth(obj map[string]any) string {
 		return directoryHealthOK
 	}
 	if msg, _ := status["errorMessage"].(string); msg != "" {
-		return "error: " + safe(errCode) + " — " + cellTrunc(safe(msg), 60)
+		return "error: " + safe(errCode) + " " + style.Glyphs().Dash + " " + cellTrunc(safe(msg), 60)
 	}
 	return "error: " + safe(errCode)
 }
@@ -263,9 +263,9 @@ func (s *DirectoriesListScreen) summary() string {
 		parts = append(parts, fmt.Sprintf("%d health unknown", unknown))
 	}
 	if len(parts) > 0 {
-		text += " — " + strings.Join(parts, ", ")
+		text += " " + style.Glyphs().Dash + " " + strings.Join(parts, ", ")
 	} else if ok > 0 {
-		text += " — all healthy"
+		text += " " + style.Glyphs().Dash + " all healthy"
 	}
 	return text
 }
@@ -354,7 +354,7 @@ func (s *DirectoryDetailScreen) bodyLines() []string {
 	case "error":
 		lines = append(lines, "  Health: "+style.Error.Render(safe(s.row.Health)), "",
 			"  Fix: re-authorize this integration in the Admin Portal",
-			"  (Directory Integrations → "+name+").")
+			"  (Directory Integrations "+style.Glyphs().Arrow+" "+name+").")
 	default:
 		lines = append(lines, "  Health: "+style.Subtitle.Render("unknown"), "",
 			"  This integration reported no OAuth status (LDAP and Active Directory",
