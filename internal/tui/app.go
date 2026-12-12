@@ -39,7 +39,6 @@ type App struct {
 	flashID        uint64
 	width, height  int
 	quitting       bool
-	NewHelpScreen  func() Screen // retained for source compatibility
 	globals        []binding.Binding
 	overlay        Overlay
 	overlayScope   FrameScope
@@ -427,7 +426,6 @@ func (a *App) footerView() string {
 	bar := a.statusBar
 	// Activity shows in the header; the footer keeps its keys so a slow screen can still be left.
 	bar.Width = a.width
-	bar.Breadcrumbs = nil
 	bar.Confirm = confirming(a.nav.Current())
 	bar.Help = a.helpText()
 	if a.overlay == nil && (a.nav.Depth() == 0 || !a.nav.frames[a.nav.Depth()-1].help) {

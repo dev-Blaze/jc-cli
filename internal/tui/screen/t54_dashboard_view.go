@@ -98,9 +98,6 @@ func (d *DashboardScreen) loadingText() string {
 	return d.spinner.View() + " loading"
 }
 
-// loadingIndicator is kept for callers that want only the indicator.
-func (d *DashboardScreen) loadingIndicator() string { return d.loadingText() }
-
 // sourceState summarises the fetch keys behind one value.
 type sourceState struct {
 	loading bool
@@ -603,12 +600,6 @@ func (d *DashboardScreen) trendBlock(w int) widgetBlock {
 		caps = append([]string{fmt.Sprintf("partial: %d of %d days have a value", d.sparklineReady, sparklineDays)}, caps...)
 	}
 	return d.block("sparkline", "Event Trend (7 days)", caps, nil, w, extra...)
-}
-
-// renderLeftWidgets renders the left column (kept for tests and callers that
-// want the text only).
-func (d *DashboardScreen) renderLeftWidgets(columns int) string {
-	return d.joinBlocks(d.leftBlocks(d.widgetWidth(columns)), 0)
 }
 
 // renderRightWidgets renders the right column.

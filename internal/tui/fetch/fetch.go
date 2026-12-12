@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -71,6 +72,22 @@ func NewFetcher() *Fetcher {
 		NewV1Client: api.NewV1Client,
 		NewV2Client: api.NewV2Client,
 		NewInsights: api.NewInsightsClient,
+	}
+}
+
+// ErrNoSession is what a detached fetcher's clients return.
+var ErrNoSession = errors.New("no session attached to this screen")
+
+// NewDetachedFetcher is the placeholder of a screen no session has reached yet.
+// Its clients always fail, so a screen mounted without a session can never read
+// through the process-global profile; the shell replaces it with the session's
+// fetcher before Init. Production screens start with this, never NewFetcher.
+func NewDetachedFetcher() *Fetcher {
+	return &Fetcher{
+		Cache:       NewCache(),
+		NewV1Client: func() (*api.V1Client, error) { return nil, ErrNoSession },
+		NewV2Client: func() (*api.V2Client, error) { return nil, ErrNoSession },
+		NewInsights: func() (*api.InsightsClient, error) { return nil, ErrNoSession },
 	}
 }
 

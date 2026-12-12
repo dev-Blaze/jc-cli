@@ -190,9 +190,6 @@ func (s *PasswordPolicyScreen) Dirty() bool {
 	return s.stage == ppStageEditingValue || len(s.changedFields()) > 0
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *PasswordPolicyScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *PasswordPolicyScreen) Init() tea.Cmd {
 	return tea.Batch(style.SpinTick(s.spinner), s.loadCmd())
 }

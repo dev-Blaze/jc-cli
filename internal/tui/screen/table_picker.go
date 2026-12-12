@@ -44,9 +44,6 @@ func (t *TablePickerScreen) Init() tea.Cmd { return nil }
 // printable key (and ctrl+o, H, q, ?) to the text.
 func (t *TablePickerScreen) TextInputActive() bool { return t.list.Filtering() }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (t *TablePickerScreen) HelpKeys() string { return hints(t.Bindings()) }
-
 // Bindings are the list's own keys, with Enter opening the table.
 func (t *TablePickerScreen) Bindings() []binding.Binding {
 	visible := func() int { return t58Matches(t.names, t.list.Filter(), func(n string) string { return n }) }

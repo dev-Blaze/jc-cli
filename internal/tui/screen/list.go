@@ -96,7 +96,7 @@ func NewListScreen(entry tui.ResourceEntry) *ListScreen {
 		entry:     entry,
 		filterBar: component.NewFilterBar(),
 		spinner:   s,
-		fetcher:   fetch.NewFetcher(),
+		fetcher:   fetch.NewDetachedFetcher(),
 		now:       time.Now,
 	}
 	for _, f := range entry.Schema.Fields {
@@ -697,9 +697,6 @@ func (l *ListScreen) openDetail() tea.Cmd {
 		}
 	}
 }
-
-// HelpKeys is the footer projection of Bindings ("key:action" pairs).
-func (l *ListScreen) HelpKeys() string { return hints(l.Bindings()) }
 
 // Confirming reports the export format prompt, which owns the next key.
 func (l *ListScreen) Confirming() bool {

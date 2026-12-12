@@ -220,9 +220,6 @@ func (s *DirectoriesListScreen) TextInputActive() bool { return s.ready() && s.l
 
 func (s *DirectoriesListScreen) ready() bool { return s.loaded && s.loadErr == nil && !s.loading }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *DirectoriesListScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // Bindings are the keys of the current state: only retry while it failed, only
 // back while it loads, the list keys once there is something to list.
 func (s *DirectoriesListScreen) Bindings() []binding.Binding {
@@ -315,9 +312,6 @@ func (s *DirectoryDetailScreen) Init() tea.Cmd { return nil }
 func (s *DirectoryDetailScreen) Bindings() []binding.Binding {
 	return append(s.pager.bindings(), hid(popCmdFn, nil, "esc"))
 }
-
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *DirectoryDetailScreen) HelpKeys() string { return hints(s.Bindings()) }
 
 // layout rebuilds and measures the body; Bindings read what it decided.
 func (s *DirectoryDetailScreen) layout() (w, h int) {

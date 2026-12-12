@@ -82,8 +82,6 @@ var uxReachScreens = map[string]uxReach{
 	"RecipeParamFormScreen":           {Route: "from:RecipeListScreen"},
 	"RecipeRunScreen":                 {Route: "from:RecipeListScreen"},
 	"WorkflowAuthoringScreen":         {Route: "from:DetailScreen"},
-	"HelpScreen": {Route: "legacy:unreachable",
-		NoBindings: "static pre-migration help screen; `?` and F1 open the shell's own contextual modal (appHelpScreen). Kept for source compatibility until T-7.1 deletes it"},
 }
 
 // uxScreenTypes parses the package's production sources and returns the
@@ -167,34 +165,30 @@ func TestUXReachManifest(t *testing.T) {
 			t.Errorf("fixture case %q builds %s, which is not in the manifest", c.Name, c.Screen)
 		}
 	}
-	for n, m := range uxReachScreens {
-		if !covered[n] && !strings.HasPrefix(m.Route, "legacy:") {
+	for n := range uxReachScreens {
+		if !covered[n] {
 			t.Errorf("%s has no fixture case in uxbCases: its keys are not audited", n)
 		}
 	}
 }
 
-// HelpScreen is a dead legacy screen: neither ? nor F1 may produce it, so the
-// manifest claim "unreachable" stays true.
-func TestUXReachLegacyHelpIsUnreachable(t *testing.T) {
+// ? and F1 open the shell's own contextual modal over a list and over Home; the
+// static pre-migration HelpScreen no longer exists (source check in
+// internal/tui/uxintegration_test.go).
+func TestUXReachHelpOpensTheShellModal(t *testing.T) {
 	for _, c := range uxbCases() {
 		if c.Name != "list loaded" && c.Name != "home grid" {
 			continue
 		}
 		e := newUXEnv(t)
-		r := c.Build(e, 100, 30, nil)
 		for _, k := range []string{"?", "f1"} {
-			r2 := c.Build(e, 100, 30, nil)
-			r2.d.Key(k)
-			r2.d.Settle()
-			if _, legacy := r2.top().(*HelpScreen); legacy {
-				t.Errorf("%s: %q opened the legacy HelpScreen; the shell help modal is the contract", c.Name, k)
-			}
-			if r2.top().Title() != "Help" {
-				t.Errorf("%s: %q did not open help (top %s)", c.Name, k, uxbTypeName(r2.top()))
+			r := c.Build(e, 100, 30, nil)
+			r.d.Key(k)
+			r.d.Settle()
+			if r.top().Title() != "Help" {
+				t.Errorf("%s: %q did not open help (top %s)", c.Name, k, uxbTypeName(r.top()))
 			}
 		}
-		_ = r
 	}
 }
 

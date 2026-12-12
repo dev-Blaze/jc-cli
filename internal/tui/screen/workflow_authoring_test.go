@@ -372,8 +372,8 @@ func TestList_NKeyOnTemplatesStartsBlankAuthoring(t *testing.T) {
 
 	// And the key must reach the status bar, which is where an operator
 	// looks for keys. A hint buried in the screen body is not discoverable.
-	if got := l.HelpKeys(); !strings.Contains(got, "n:new workflow") {
-		t.Errorf("HelpKeys = %q; the templates list must advertise n", got)
+	if got := hints(l.Bindings()); !strings.Contains(got, "n:new workflow") {
+		t.Errorf("hints = %q; the templates list must advertise n", got)
 	}
 }
 
@@ -393,7 +393,7 @@ func TestList_NKeyStaysInertElsewhere(t *testing.T) {
 			t.Error("n must not start workflow authoring from an unrelated list")
 		}
 	}
-	if got := l.HelpKeys(); strings.Contains(got, "new workflow") {
-		t.Errorf("an unrelated list must not advertise the key, HelpKeys = %q", got)
+	if got := hints(l.Bindings()); strings.Contains(got, "new workflow") {
+		t.Errorf("an unrelated list must not advertise the key, hints = %q", got)
 	}
 }

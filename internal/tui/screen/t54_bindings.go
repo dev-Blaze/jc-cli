@@ -124,9 +124,6 @@ func (c *DashboardConfigScreen) Bindings() []binding.Binding {
 	}
 }
 
-// HelpKeys is the footer projection of Bindings.
-func (c *DashboardConfigScreen) HelpKeys() string { return hints(c.Bindings()) }
-
 // Bindings of the MFA overview: loading offers nothing; a failure offers the
 // retry; a loaded view offers refresh and, when the body overflows, scrolling.
 func (s *MFAOverviewScreen) Bindings() []binding.Binding {
@@ -140,6 +137,3 @@ func (s *MFAOverviewScreen) Bindings() []binding.Binding {
 		hid(popCmd, nil, "esc"),
 	}
 }
-
-// HelpKeys is the footer projection of Bindings.
-func (s *MFAOverviewScreen) HelpKeys() string { return hints(s.Bindings()) }

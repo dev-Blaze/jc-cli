@@ -164,7 +164,7 @@ func TestAppleMDMPayloadsListScreen_ErrorStateOffersReload(t *testing.T) {
 	if !strings.Contains(s.View(), "Error loading catalog") {
 		t.Fatalf("view should name the failure:\n%s", s.View())
 	}
-	if h := s.HelpKeys(); !strings.Contains(h, "r:reload") || !strings.Contains(h, "esc:back") {
+	if h := hints(s.Bindings()); !strings.Contains(h, "r:reload") || !strings.Contains(h, "esc:back") {
 		t.Errorf("error state hints = %q", h)
 	}
 }

@@ -101,9 +101,6 @@ func (s *AppleMDMPayloadsListScreen) Title() string { return "Apple MDM Payloads
 // TextInputActive keeps q, ? and the other shell keys out of the filter.
 func (s *AppleMDMPayloadsListScreen) TextInputActive() bool { return s.list.Filtering() }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPayloadsListScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *AppleMDMPayloadsListScreen) Init() tea.Cmd {
 	s.loadCatalog()
 	return nil

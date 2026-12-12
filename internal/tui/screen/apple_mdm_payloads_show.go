@@ -44,9 +44,6 @@ func (s *AppleMDMPayloadsShowScreen) Title() string {
 	return safe(s.payload.Type)
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPayloadsShowScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 func (s *AppleMDMPayloadsShowScreen) Init() tea.Cmd { return nil }
 
 func (s *AppleMDMPayloadsShowScreen) Update(msg tea.Msg) (tea.Model, tea.Cmd) {

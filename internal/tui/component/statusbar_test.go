@@ -31,10 +31,9 @@ func TestStatusBarFlashReservesHelp(t *testing.T) {
 
 func TestStatusBar_FlashOverridesHelp(t *testing.T) {
 	sb := StatusBar{
-		Breadcrumbs: []string{"Home"},
-		Help:        "q:quit",
-		Flash:       "Copied: abc123",
-		Width:       80,
+		Help:  "q:quit",
+		Flash: "Copied: abc123",
+		Width: 80,
 	}
 
 	view := sb.View()
@@ -45,9 +44,8 @@ func TestStatusBar_FlashOverridesHelp(t *testing.T) {
 
 func TestStatusBar_NoFlashShowsHelp(t *testing.T) {
 	sb := StatusBar{
-		Breadcrumbs: []string{"Home"},
-		Help:        "q:quit",
-		Width:       80,
+		Help:  "q:quit",
+		Width: 80,
 	}
 
 	view := sb.View()
@@ -58,10 +56,9 @@ func TestStatusBar_NoFlashShowsHelp(t *testing.T) {
 
 func TestStatusBar_LoadingOverridesHelp(t *testing.T) {
 	sb := StatusBar{
-		Breadcrumbs: []string{"Home"},
-		Help:        "q:quit",
-		Loading:     true,
-		Width:       80,
+		Help:    "q:quit",
+		Loading: true,
+		Width:   80,
 	}
 
 	view := sb.View()
@@ -72,11 +69,10 @@ func TestStatusBar_LoadingOverridesHelp(t *testing.T) {
 
 func TestStatusBar_FlashOverridesLoading(t *testing.T) {
 	sb := StatusBar{
-		Breadcrumbs: []string{"Home"},
-		Help:        "q:quit",
-		Flash:       "Done!",
-		Loading:     true,
-		Width:       80,
+		Help:    "q:quit",
+		Flash:   "Done!",
+		Loading: true,
+		Width:   80,
 	}
 
 	view := sb.View()

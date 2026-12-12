@@ -490,12 +490,6 @@ var cloudDirResources = map[string]bool{
 	"office365": true,
 }
 
-// assetResources is true for the "assets" schema entry which is split into
-// device-assets, accessory-assets, and location-assets sub-menu children.
-var assetResources = map[string]bool{
-	"assets": true,
-}
-
 // reportFamilyDisplayNames gives each report family a name an admin would
 // recognise; report.Family.Name is the CLI subcommand, which is terser.
 var reportFamilyDisplayNames = map[string]string{

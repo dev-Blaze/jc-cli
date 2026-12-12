@@ -402,7 +402,6 @@ type uxDriver struct {
 
 func newUXDriver(e *uxEnv, root tui.Screen, w, h int) *uxDriver {
 	app := tui.NewApp(root)
-	app.NewHelpScreen = func() tui.Screen { return NewHelpScreen() }
 	d := &uxDriver{t: e.t, env: e, app: app}
 	d.add(app.Init())
 	d.Resize(w, h)

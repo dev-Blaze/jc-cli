@@ -316,7 +316,7 @@ func TestComponents_SanitizeCallerText(t *testing.T) {
 		bind := key.NewBinding(key.WithKeys("x"), key.WithHelp(v+"k", v+"d"))
 		outs := map[string]string{
 			"header": Header{Profile: v, OrgName: v, OrgID: v, Region: v, Role: v, Breadcrumbs: []string{v, v}, Activity: v, Width: 80}.View(),
-			"statusbar": StatusBar{Help: v + "  " + v, HelpKey: v, Flash: v, Breadcrumbs: []string{v}, Width: 80}.View() +
+			"statusbar": StatusBar{Help: v + "  " + v, HelpKey: v, Flash: v, Width: 80}.View() +
 				StatusBar{Help: v, HelpKey: v, Width: 80}.View(),
 			"helpmodal": func() string {
 				h := &HelpModal{Width: 60, Height: 12, Groups: []HelpGroup{{Title: v, Bindings: []key.Binding{bind}}}}

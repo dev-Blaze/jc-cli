@@ -621,29 +621,6 @@ func TestUXContractNoHandWrittenKeyHints(t *testing.T) {
 	}
 }
 
-// HelpKeys is the one remaining legacy projection; it must be derived from
-// Bindings (never typed by hand), and StandardKeys must have no implementer.
-func TestUXContractLegacyHelpProvidersAreDerived(t *testing.T) {
-	for _, s := range uxcSources(t) {
-		rel := filepath.ToSlash(s.path)
-		for _, d := range s.file.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Recv == nil {
-				continue
-			}
-			switch fd.Name.Name {
-			case "StandardKeys":
-				t.Errorf("%s: %s implements StandardKeysProvider; its footer must come from Bindings", rel, s.fset.Position(fd.Pos()))
-			case "HelpKeys":
-				body := s.src[s.fset.Position(fd.Body.Pos()).Offset:s.fset.Position(fd.Body.End()).Offset]
-				if !regexp.MustCompile(`^\{\s*return hints\([a-z]+\.Bindings\(\)\)\s*\}$`).MatchString(strings.TrimSpace(body)) && !strings.HasSuffix(rel, "nav.go") {
-					t.Errorf("%s: HelpKeys is hand-written (%s); derive it with hints(x.Bindings())", rel, strings.TrimSpace(body))
-				}
-			}
-		}
-	}
-}
-
 // uxcWriteMethods are the method names that write to a tenant when called on an
 // API client. Reads (Get, List) are not here.
 var uxcWriteMethods = map[string]bool{"Create": true, "Update": true, "Delete": true, "Post": true, "Put": true, "Patch": true}

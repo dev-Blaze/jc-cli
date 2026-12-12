@@ -257,9 +257,6 @@ func (s *AppleMDMPayloadsFormScreen) SetSession(v *session.Session) {
 	s.review.close()
 }
 
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (s *AppleMDMPayloadsFormScreen) HelpKeys() string { return hints(s.Bindings()) }
-
 // signature is the form's editable state as one string, for Dirty.
 func (s *AppleMDMPayloadsFormScreen) signature() string {
 	var b strings.Builder

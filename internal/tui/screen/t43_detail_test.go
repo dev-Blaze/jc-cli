@@ -192,8 +192,8 @@ func TestT43FalseIsNotMissing(t *testing.T) {
 	if !strings.Contains(v, "not returned") || !strings.Contains(v, "totp_enabled") {
 		t.Errorf("all fields must show absent fields as not returned:\n%s", v)
 	}
-	if !strings.Contains(d.HelpKeys(), "a:fewer fields") {
-		t.Errorf("a must say what it does next: %s", d.HelpKeys())
+	if !strings.Contains(hints(d.Bindings()), "a:fewer fields") {
+		t.Errorf("a must say what it does next: %s", hints(d.Bindings()))
 	}
 }
 
@@ -421,7 +421,7 @@ func TestT43ReadOnlyState(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"y:copy id", "ctrl+e:export", "b:pin"} {
-		if !strings.Contains(foot, k) && !strings.Contains(detail.HelpKeys(), k) {
+		if !strings.Contains(foot, k) && !strings.Contains(hints(detail.Bindings()), k) {
 			t.Errorf("read_only must keep %q: %s", k, foot)
 		}
 	}

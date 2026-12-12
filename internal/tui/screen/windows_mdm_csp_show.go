@@ -210,28 +210,3 @@ func (s *WindowsMDMCSPShowScreen) View() string {
 	}
 	return strings.Join(out, "\n")
 }
-
-// wrapTUIText soft-wraps prose to the given width, preserving words. It is kept
-// for the bundle screens, which call it; new code wraps with ansi.Wordwrap.
-func wrapTUIText(text string, width int) string {
-	if width < 20 {
-		width = 76
-	}
-	words := strings.Fields(text)
-	var lines []string
-	var cur strings.Builder
-	for _, w := range words {
-		if cur.Len() > 0 && cur.Len()+1+len(w) > width {
-			lines = append(lines, cur.String())
-			cur.Reset()
-		}
-		if cur.Len() > 0 {
-			cur.WriteByte(' ')
-		}
-		cur.WriteString(w)
-	}
-	if cur.Len() > 0 {
-		lines = append(lines, cur.String())
-	}
-	return strings.Join(lines, "\n  ")
-}

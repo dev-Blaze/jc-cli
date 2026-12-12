@@ -246,7 +246,7 @@ func NewDashboardScreen() *DashboardScreen {
 	s.Style = style.Spinner
 
 	return &DashboardScreen{
-		fetcher:         fetch.NewFetcher(),
+		fetcher:         fetch.NewDetachedFetcher(),
 		counts:          make(map[string]int),
 		capped:          make(map[string]bool),
 		loading:         make(map[string]bool),
@@ -517,9 +517,6 @@ func refreshIntervalFromConfig() time.Duration {
 	}
 	return time.Duration(secs) * time.Second
 }
-
-// HelpKeys is the footer projection of Bindings ("key:action" pairs).
-func (d *DashboardScreen) HelpKeys() string { return hints(d.Bindings()) }
 
 func (d *DashboardScreen) View() string {
 	var out []string

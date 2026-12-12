@@ -19,7 +19,6 @@ func t26Session(role string) *session.Session {
 func t26Mount(e *uxEnv, root tui.Screen, w, h int, sess *session.Session) *uxDriver {
 	e.injectFetcher(root)
 	app := tui.NewApp(root, sess)
-	app.NewHelpScreen = func() tui.Screen { return NewHelpScreen() }
 	d := &uxDriver{t: e.t, env: e, app: app}
 	d.add(app.Init())
 	d.Resize(w, h)

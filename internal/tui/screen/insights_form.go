@@ -127,7 +127,7 @@ func NewInsightsFormScreen(entry tui.ResourceEntry) *InsightsFormScreen {
 		fromInput:    input("6h, 2024-01-15 or RFC 3339", 40),
 		toInput:      input("empty = now", 40),
 		spinner:      sp,
-		fetcher:      fetch.NewFetcher(),
+		fetcher:      fetch.NewDetachedFetcher(),
 		table:        component.Table{Columns: insightsDefaultFields, Specs: insightsSpecs()},
 		now:          func() time.Time { return api.InsightsNowFunc() },
 		seen:         map[string]bool{},

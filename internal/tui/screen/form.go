@@ -162,7 +162,7 @@ func NewFormScreen(entry tui.ResourceEntry, mode string, data json.RawMessage) *
 		fields:   fields,
 		complex:  skippedComplex(entry),
 		problems: map[int]string{},
-		fetcher:  fetch.NewFetcher(),
+		fetcher:  fetch.NewDetachedFetcher(),
 		spinner:  s,
 	}
 	f.updateFieldWidths()
@@ -224,9 +224,6 @@ func (f *FormScreen) Busy() bool { return f.submitting }
 
 // Confirming reports the plan or discard prompt, which owns the next key.
 func (f *FormScreen) Confirming() bool { return f.confirm != nil }
-
-// HelpKeys is the legacy hint string, derived from Bindings.
-func (f *FormScreen) HelpKeys() string { return hints(f.Bindings()) }
 
 // SetFetcher allows injecting a custom fetcher (for tests).
 func (f *FormScreen) SetFetcher(ft *fetch.Fetcher) {
